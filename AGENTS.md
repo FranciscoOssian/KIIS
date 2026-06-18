@@ -25,7 +25,7 @@ Project documentation is located in the `/webapp/doc/` directory.
 
   * ReWeb specific specifications and guides.
   * Contains `prod-spec.md` (purpose, deduplication), `system-spec.md` (database tables, pipeline flow), and `walkthrough.md` (operational run guide, API typescript client examples, deploy).
-
+  * The ReWeb service is built with **FastAPI**, therefore its API schema can be explored via the standard OpenAPI endpoint at **`[reweb-url]/openapi.json`**, which exposes all available routes, schemas, and request/response types.
 
 Before making significant architectural, product, or domain decisions, consult these documents.
 

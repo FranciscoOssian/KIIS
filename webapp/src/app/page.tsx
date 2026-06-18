@@ -29,6 +29,8 @@ export default function Page() {
 
     const updatedMessages = [...messages, userMessage];
 
+    console.log(updatedMessages);
+
     setMessages(updatedMessages);
     setInput("");
     setLoading(true);
@@ -49,7 +51,7 @@ export default function Page() {
                 properties: {
                   url: {
                     type: "string",
-                    description: "URL to ingest",
+                    description: "URL to fetch",
                   },
                   target_language: {
                     type: "string",
@@ -70,6 +72,7 @@ export default function Page() {
       // -----------------------------
       if (assistantMessage.tool_calls?.length) {
         const toolCall = assistantMessage.tool_calls[0];
+        console.log('foi indentificado chamada de tool para', toolCall)
 
         if (!toolCall) return;
 
@@ -79,7 +82,9 @@ export default function Page() {
         if (toolCall.function.name === "reweb") {
           const args = JSON.parse(toolCall.function.arguments);
 
-          const rewebResponse = await fetch("/reweb/ingest", {
+          console.log('temos os argos', args);
+
+          const rewebResponse = await fetch("/api/ingest", {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -89,6 +94,8 @@ export default function Page() {
               target_language: args.target_language ?? "en",
             }),
           });
+
+          console.log(rewebResponse)
 
           const rewebData = await rewebResponse.text();
 
@@ -122,19 +129,19 @@ export default function Page() {
             },
           ]);
         }
+      } else {
+        // -----------------------------
+        // NORMAL RESPONSE
+        // -----------------------------
+
+        setMessages([
+          ...updatedMessages,
+          {
+            role: "assistant",
+            content: assistantMessage.content ?? "No response",
+          },
+        ]);
       }
-
-      // -----------------------------
-      // NORMAL RESPONSE
-      // -----------------------------
-
-      setMessages([
-        ...updatedMessages,
-        {
-          role: "assistant",
-          content: assistantMessage.content ?? "No response",
-        },
-      ]);
     } catch (error) {
       console.error(error);
 

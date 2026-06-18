@@ -54,14 +54,14 @@ the html is: {cleaned_html}
         # Log the raw response for debugging purposes
         logger.info("RAW LLM RESPONSE:\n%s\n---END RAW RESPONSE---", raw_content)
 
-        # Fallback parsing in case the LLM ignored rule 4 and wrapped the output in code blocks
-        match = re.search(r"```(?:markdown)?\s*\n?(.*?)\n?\s*```", raw_content, re.DOTALL | re.IGNORECASE)
-        if match:
-            markdown_content = match.group(1).strip()
-        else:
-            markdown_content = raw_content.strip()
+        ## # Fallback parsing in case the LLM ignored rule 4 and wrapped the output in code blocks
+        ## match = re.search(r"```(?:markdown)?\s*\n?(.*?)\n?\s*```", raw_content, re.DOTALL | re.IGNORECASE)
+        ## if match:
+        ##     markdown_content = match.group(1).strip()
+        ## else:
+        ##    markdown_content = raw_content.strip()
 
-        return markdown_content
+        return raw_content
 
 
 # Module-level singleton (lazy, created on first import)
