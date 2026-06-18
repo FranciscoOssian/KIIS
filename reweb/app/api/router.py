@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from app.api import documents, health, restruct
+from app.api import health, restruct
 
 api_router = APIRouter()
 
@@ -11,4 +11,3 @@ api_router.include_router(health.router, tags=["health"])
 
 # Authenticated
 api_router.include_router(restruct.router, tags=["extraction"])
-api_router.include_router(documents.router, tags=["documents"])
