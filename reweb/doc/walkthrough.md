@@ -13,11 +13,13 @@ Create a `.env` file in the `reweb/` folder using the provided template:
 ```env
 DATABASE_URL=postgresql+asyncpg://user:password@localhost:5432/kiis
 REWEB_API_TOKEN=your-secure-bearer-token
-LLM_API_KEY=your-llm-provider-key
-LLM_BASE_URL=https://dashscope-intl.aliyuncs.com/compatible-mode/v1
-LLM_MODEL=qwen-plus
+FIRECRAWL_API_KEY=your-firecrawl-api-key
 EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
+FETCH_TIMEOUT=15
+EXTRACTION_VERSION=1.0.0
 ```
+
+> **Firecrawl**: The `FIRECRAWL_API_KEY` is optional. If not set, the Firecrawl fallback is disabled and the service will only use direct HTTP fetching. When set, blocked or failed fetches will automatically fall back to Firecrawl.
 
 ### 1.2 Apply Database Migrations
 Ensure your PostgreSQL instance is running and has the `pgvector` extension installed. Then, apply the migrations from the root `reweb/` folder:
@@ -29,15 +31,23 @@ source .venv/bin/activate
 alembic upgrade head
 ```
 
-> **Note for new databases:** If you are running this on a completely fresh database (e.g., a new Neon instance) and encounter an `InvalidSchemaNameError: schema "reweb" does not exist`, Alembic is failing to create its version table because the schema folder doesn't exist yet. You must create the schema and the vector extension manually before running migrations:
+> **Note for new databases:** If you are running this on a completely fresh database (e.g., a new Neon instance) and encounter an `InvalidSchemaNameError: schema "reweb" does not exist`, you must create the schema and the vector extension manually before running migrations:
 > ```sql
 > CREATE SCHEMA IF NOT EXISTS reweb;
 > CREATE EXTENSION IF NOT EXISTS vector;
 > ```
-> You can run these commands via your database's SQL editor (like Neon's SQL Console).
 
+### 1.3 Install Dependencies
+```bash
+pip install -e .
+```
 
-### 1.3 Start the Uvicorn Server
+This installs all dependencies including `firecrawl-py`. If you encounter issues with firecrawl, ensure you have the latest version:
+```bash
+pip install firecrawl-py>=1.0
+```
+
+### 1.4 Start the Uvicorn Server
 Run the ASGI server locally:
 ```bash
 uvicorn app.main:app --reload --port 8000
@@ -47,9 +57,62 @@ uvicorn app.main:app --reload --port 8000
 
 ---
 
-## 2. API Usage & Client Integration
+## 2. Pipeline Architecture
 
-### 2.1 API Endpoints
+### 2.1 Extraction Flow
+
+```
+URL
+ │
+ ▼
+Normalize URL ──→ Dedup check ──→ (cached? return existing)
+ │
+ ▼
+Fetch HTML (httpx)
+ │
+ ├── success ──→ continue
+ │
+ └── failure ──→ Firecrawl configured?
+                     ├── yes ──→ Firecrawl scrape (HTML only) ──→ continue
+                     └── no  ──→ 502 FetchError
+ │
+ ▼
+Extract Metadata (BeautifulSoup → <head> meta tags)
+ │
+ ▼
+Trafilatura extract (output_format="html", favor_recall=True)
+ │
+ ▼
+clean_html (normalize <img>/<graphic> tags, remove missing src)
+ │
+ ▼
+Markdownify (ATX headings, autolinks, strip nav/footer/header)
+ │
+ ▼
+Post-process (fix camelCase word spacing artifacts)
+ │
+ ▼
+Generate BGE embedding
+ │
+ ▼
+Persist (PostgreSQL)
+```
+
+### 2.2 Firecrawl Fallback
+
+When a direct HTTP fetch fails (timeout, status error, network error) and `FIRECRAWL_API_KEY` is configured, the fetcher automatically retries via Firecrawl's scrape endpoint.
+
+**Important**: Firecrawl returns only raw HTML (`formats=["html"]`). Firecrawl's own markdown output is **not used** — the HTML always flows through Trafilatura → cleaner → Markdownify for consistency.
+
+**Free-tier rate limits** (respected by ReWeb's built-in rate limiter):
+- 10 requests per minute (`FIRECRAWL_MAX_RPM`, default: 10)
+- 2 concurrent requests (`FIRECRAWL_MAX_CONCURRENCY`, default: 2)
+
+---
+
+## 3. API Usage & Client Integration
+
+### 3.1 API Endpoints
 
 #### `GET /health`
 Public health status check. It verifies database connectivity and returns a status JSON.
@@ -86,13 +149,12 @@ Authenticated ingestion endpoint. Converts a URL into structured data.
       "markdown": "# Petrobras, Prio e mais...",
       "summary": "Analistas discutem o futuro de Petrobras...",
       "document_type": "news",
-      "categories": ["Petróleo", "Ações", "Bolsa"],
+      "categories": null,
       "language": "pt",
       "published_at": "2026-06-16T10:00:00Z",
       "source_domain": "infomoney.com.br",
       "metadata": {
-        "author": "Fulano de Tal",
-        "sentiment": "neutral"
+        "author": "Fulano de Tal"
       },
       "extraction_version": "1.0.0",
       "created_at": "2026-06-16T13:00:00Z",
@@ -109,16 +171,11 @@ Authenticated ingestion endpoint. Converts a URL into structured data.
   }
   ```
 
-#### `GET /documents/{id}`
-Retrieve a previously ingested web document by its UUID.
-- **Headers**: `Authorization: Bearer <your-secure-bearer-token>`
-- **Response**: Returns the standard `WebDocumentResponse` JSON.
-
 ---
 
-### 2.2 Client-Side Integration (e.g., KIIS Next.js server route)
+### 3.2 Client-Side Integration (e.g., KIIS Next.js server route)
 
-To consume the ReWeb API from the KIIS Next.js frontend or backend services, perform an HTTP POST request. Example inside a Next.js Server Action or API Route:
+To consume the ReWeb API from the KIIS Next.js frontend or backend services:
 
 ```typescript
 // app/api/ingest/route.ts
@@ -155,26 +212,38 @@ export async function POST(request: Request) {
 
 ---
 
-## 3. Maintenance & Customization
+## 4. Maintenance & Customization
 
-### 3.1 Changing HTML Cleaning Rules
-If header/footer content starts leaking, or if a website blocks parser formatting:
-1. Open `app/services/cleaner.py`.
-2. To discard new tags completely, add them to the `_NOISE_TAGS` list.
-3. To alter which attributes are allowed, modify the `_ALLOWED_ATTRS` dictionary.
-4. If you need to add custom processing steps, append them inside the `clean_html()` function.
+### 4.1 Changing Image Normalization Rules
+The `clean_html()` function in `app/services/cleaner.py` normalizes `<img>` and `<graphic>` tags before Markdownify conversion:
+1. Remove images without a `src` attribute.
+2. Normalize to only keep `src` and `alt` attributes.
+3. Convert `<graphic>` tags to `<img>`.
 
-### 3.2 Modifying LLM Metadata Extraction
-To extract new structured metadata variables (e.g., stock ticker codes, estimated reading time, or regulatory agency tags):
-1. Open `app/services/llm_extractor.py`.
-2. Update `_SYSTEM_PROMPT` to instruct the LLM to output the new keys inside the JSON structure.
-3. Modify the `LLMExtractionResult` dataclass to hold the new fields.
-4. Update `_parse_llm_response()` to extract these new properties from the JSON returned by the model.
-5. In `app/services/pipeline.py`, map these variables into the database saving routine (`persistence.save_document`).
-6. If the new fields should be dedicated columns (instead of just sitting inside the `metadata` JSONB block), edit the `WebDocument` class in `app/models/web_document.py`, generate a new database migration via `alembic`, and update the Pydantic schemas in `app/schemas/documents.py`.
+### 4.2 Adjusting Trafilatura Extraction
+To change how Trafilatura extracts content:
+1. Open `app/services/pipeline.py`.
+2. Modify the `asyncio.to_thread(extract, ...)` call in Step 4. Key parameters:
+   - `favor_recall=True`: Prefer completeness over precision.
+   - `include_tables=True`: Preserve table content.
+   - `include_images=True`: Preserve image references.
+   - `include_comments=True`: Preserve HTML comments.
+   - `output_format="html"`: Must remain `"html"` (the pipeline depends on it).
 
-### 3.3 Switching LLM & Embedding Models
-- **LLM Model**: Modify `LLM_MODEL`, `LLM_BASE_URL` and `LLM_API_KEY` in the `.env` file. The application code uses the standard OpenAI SDK interface and will automatically adapt.
+### 4.3 Modifying Markdown Conversion
+Markdownify options are defined in `_MARKDOWNIFY_OPTS` in `app/services/pipeline.py`:
+- `heading_style`: Heading format (`"ATX"` for `#` style).
+- `bullets`: Unordered list marker (`"-"`).
+- `newline_style`: Line break handling (`"BACKSLASH"` for `  \n`).
+- `autolinks`: Auto-detect URLs and create links.
+- `strip`: Tags to strip before conversion.
+
+### 4.4 Configuring Firecrawl Fallback
+- **Enable/disable**: Set `FIRECRAWL_API_KEY` in `.env`. If empty, the fallback is disabled.
+- **Rate limits**: Adjust `FIRECRAWL_MAX_RPM` and `FIRECRAWL_MAX_CONCURRENCY` if you upgrade to a paid Firecrawl plan.
+- **Behavior**: Firecrawl is only used when a direct fetch fails. It is never used as the primary fetcher.
+
+### 4.5 Switching Embedding Models
 - **Embedding Model**: If you decide to transition from BGE Small (384 dims) to a larger model (e.g. `BAAI/bge-large-en-v1.5` with 1024 dims):
   1. Open `.env` and set `EMBEDDING_MODEL=BAAI/bge-large-en-v1.5`.
   2. Open `app/config.py` and update `embedding_dimensions` to `1024`.
@@ -182,21 +251,21 @@ To extract new structured metadata variables (e.g., stock ticker codes, estimate
 
 ---
 
-## 4. Production Deployment
+## 5. Production Deployment
 
-### 4.1 Deployment Requirements
+### 5.1 Deployment Requirements
 ReWeb is stateless, meaning you can scale container instances behind a load balancer. The only requirements are:
 - **Shared DB Access**: Network access to the PostgreSQL database with the `vector` extension.
 - **Local Cache**: Since `SentenceTransformer` loads the embedding model from Hugging Face on startup, the machine needs write access to its local directory (usually `~/.cache/huggingface/hub`) or have the model pre-downloaded during build.
 
-### 4.2 Configuration Checklist
+### 5.2 Configuration Checklist
 In production, ensure these environment variables are set:
 - `DATABASE_URL`: Production connection string (typically managed by cloud providers, using `postgresql+asyncpg://...`).
 - `REWEB_API_TOKEN`: A long, randomly generated secure token (e.g. `openssl rand -hex 32`).
-- `LLM_API_KEY`: Production API key.
+- `FIRECRAWL_API_KEY`: Your Firecrawl API key if you want fallback support (optional).
 - `RATE_LIMIT`: Adjusted depending on client request volume (e.g. `100/minute`).
 
-### 4.3 Containerization (Dockerfile)
+### 5.3 Containerization (Dockerfile)
 To package ReWeb into a Docker container, use a multi-stage or simple Dockerfile:
 
 ```dockerfile

@@ -47,8 +47,8 @@ def _doc_to_response(doc) -> WebDocumentResponse:
     response_model=RestructResponse,
     status_code=status.HTTP_200_OK,
     summary="Extract and structure a web page",
-    description="Fetches a URL, cleans the HTML, extracts structured markdown "
-                "and metadata via LLM, generates an embedding, and stores the result. "
+    description="Fetches a URL, extracts structured markdown "
+                "and metadata, generates an embedding, and stores the result. "
                 "Returns cached result if the URL was already processed.",
 )
 @limiter.limit(settings.rate_limit)

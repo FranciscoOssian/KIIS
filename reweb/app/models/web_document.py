@@ -35,7 +35,7 @@ class WebDocument(Base):
         String(64), nullable=True, comment="SHA-256 of markdown for cross-URL dedup"
     )
 
-    # LLM-extracted structured fields
+    # Extracted structured fields
     title: Mapped[str | None] = mapped_column(Text, nullable=True)
     markdown: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -43,17 +43,17 @@ class WebDocument(Base):
         String(50), nullable=True, comment="article, news, blog, research, report, etc."
     )
     categories: Mapped[list[str] | None] = mapped_column(
-        ARRAY(Text), nullable=True, comment="Tags/categories detected by the LLM"
+        ARRAY(Text), nullable=True, comment="Tags/categories detected from the page"
     )
     language: Mapped[str | None] = mapped_column(String(10), nullable=True)
     published_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, comment="Publication date detected by the LLM"
+        DateTime(timezone=True), nullable=True, comment="Publication date detected from the page"
     )
     source_domain: Mapped[str | None] = mapped_column(
         String(255), nullable=True, comment="Extracted from URL, e.g. infomoney.com.br"
     )
 
-    # Flexible metadata — stores LLM-detected extras like author, sentiment,
+    # Flexible metadata — stores detected extras like author, sentiment,
     # key entities, reading time, etc. without requiring schema changes.
     meta: Mapped[dict | None] = mapped_column(
         "metadata", JSONB, nullable=True, default=dict

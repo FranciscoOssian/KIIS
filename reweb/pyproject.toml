@@ -19,10 +19,13 @@ dependencies = [
     # HTML parsing
     "beautifulsoup4>=4.12",
     "lxml>=5.0",
-    # LLM (OpenAI-compatible SDK)
-    "openai>=1.60",
+    # HTML → Markdown
+    "trafilatura>=2.0",
+    "markdownify>=1.2",
     # Embeddings
     "sentence-transformers>=3.0",
+    # Fallback fetcher
+    "firecrawl-py>=1.0",
     # Rate limiting
     "slowapi>=0.1",
 ]

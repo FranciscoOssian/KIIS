@@ -1,109 +1,29 @@
-"""HTML cleaner — strips noise and prepares content for LLM consumption.
+"""HTML cleaner — normalizes image tags and attributes for clean markdown conversion.
 
-Evolved from the original Colab prototype (clean_html_strictly).
+Used after Trafilatura extraction to sanitize the intermediate HTML
+before Markdownify converts it to Markdown.
 """
 
-import re
-
-from bs4 import BeautifulSoup, Comment
-
-# Tags that are pure noise for content extraction
-_NOISE_TAGS = [
-    "script", "style", "noscript", "header", "footer", "nav", "aside",
-    "iframe", "svg", "meta", "link", "button", "form", "input", "select",
-    "textarea", "dialog",
-]
-
-# Attributes allowed per tag (everything else is stripped)
-_ALLOWED_ATTRS: dict[str, list[str]] = {
-    "a": ["href"],
-    "img": ["src", "alt"],
-    "code": ["lang", "class"],
-}
-
-# CSS classes that indicate visual math rendering clutter
-_MATH_VISUAL_RE = re.compile(r"katex-html|mjx-chtml|math-visual")
-
-# Tracking fragment pattern in URLs
-_TEXT_FRAGMENT_RE = re.compile(r"#:~:text=.*$")
+from bs4 import BeautifulSoup
 
 
 def clean_html(html: str) -> str:
-    """Clean raw HTML into a minimal, LLM-friendly representation.
+    """Normalize image tags and attributes for clean conversion.
 
     Steps:
-      1. Remove HTML comments and noise tags.
-      2. Extract MathML annotations as inline code.
-      3. Strip visual-only math rendering.
-      4. Scrub attributes (keep only semantic ones).
-      5. Clean tracking fragments from links.
-      6. Flatten empty wrapper elements.
-      7. Remove zero-content elements.
-      8. Final whitespace cleanup.
+      1. Find all <img> and <graphic> tags.
+      2. Remove images without a src attribute.
+      3. Normalize remaining images to only keep src and alt.
+      4. Prettify the output for consistent markdown conversion.
     """
     soup = BeautifulSoup(html, "lxml")
 
-    # 1. Remove comments
-    for comment in soup.find_all(string=lambda t: isinstance(t, Comment)):
-        comment.extract()
+    for tag in soup.find_all(["img", "graphic"]):
+        src = tag.get("src")
+        if not src:
+            tag.decompose()
+            continue
+        tag.name = "img"
+        tag.attrs = {"src": src, "alt": tag.get("alt", "")}
 
-    # Remove noise tags
-    for tag in soup(_NOISE_TAGS):
-        tag.decompose()
-
-    # 2. MathML → inline code
-    for math_tag in soup.find_all("math"):
-        ann = math_tag.find("annotation")
-        if ann:
-            encoding = ann.get("encoding", "text/plain").lower()
-            lang = (
-                "latex" if "tex" in encoding
-                else "asciimath" if "asciimath" in encoding
-                else "text"
-            )
-            replacement = soup.new_tag("code", lang=lang)
-            replacement.string = ann.get_text(strip=True)
-            math_tag.replace_with(replacement)
-        else:
-            math_tag.decompose()
-
-    # 3. Strip visual math clutter
-    for visual in soup.find_all(class_=_MATH_VISUAL_RE):
-        visual.decompose()
-
-    # 4. Attribute cleaning and link scrubbing
-    for tag in soup.find_all(True):
-        if tag.name in _ALLOWED_ATTRS:
-            tag.attrs = {
-                k: v for k, v in tag.attrs.items()
-                if k in _ALLOWED_ATTRS[tag.name]
-            }
-            # Remove text fragments from links
-            if tag.name == "a" and "href" in tag.attrs:
-                tag.attrs["href"] = _TEXT_FRAGMENT_RE.sub("", tag.attrs["href"])
-        else:
-            tag.attrs = {}
-
-    # 5. Flatten empty wrappers (multiple passes)
-    wrapper_tags = ["div", "span", "section", "article", "main"]
-    semantic_tags = ["h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "code", "pre", "table", "blockquote"]
-    for _ in range(5):
-        for wrapper in soup.find_all(wrapper_tags):
-            if not wrapper.attrs and not wrapper.find(semantic_tags):
-                wrapper.unwrap()
-
-    # 6. Remove zero-content elements
-    for empty in soup.find_all():
-        if (
-            not empty.get_text(strip=True)
-            and empty.name not in ("img", "br", "hr", "code")
-        ):
-            empty.decompose()
-
-    # 7. Extract body and clean whitespace
-    body = soup.find("body")
-    output = body.prettify() if body else soup.prettify()
-    output = output.replace("\u200b", "")  # zero-width spaces
-    output = re.sub(r"\n\s*\n", "\n", output)
-
-    return output.strip()
+    return soup.prettify()

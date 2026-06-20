@@ -8,6 +8,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        extra="ignore",
     )
 
     # Database
@@ -21,11 +22,6 @@ class Settings(BaseSettings):
     # Authentication
     reweb_api_token: str = "change-me"
 
-    # LLM provider (OpenAI-compatible)
-    llm_api_key: str = ""
-    llm_base_url: str = ""
-    llm_model: str = ""
-
     # Embedding model (local, via sentence-transformers)
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dimensions: int = 384
@@ -35,6 +31,11 @@ class Settings(BaseSettings):
 
     # Pipeline versioning
     extraction_version: str = "1.0.0"
+
+    # Fallback fetcher (Firecrawl)
+    firecrawl_api_key: str = ""
+    firecrawl_max_rpm: int = 10
+    firecrawl_max_concurrency: int = 2
 
     # Rate limiting (requests per minute for authenticated endpoints)
     rate_limit: str = "30/minute"

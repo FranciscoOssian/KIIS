@@ -1,7 +1,7 @@
 # ReWeb — Product Specification
 
 ## 1) Product in One Sentence
-ReWeb is a secure, automated web-document ingestion service that fetches raw web pages, purges noise, extracts structured markdown + rich metadata via LLMs, generates semantic vector embeddings, and stores them in a shared database to power KIIS's investment intelligence.
+ReWeb is a secure, automated web-document ingestion service that fetches raw web pages, extracts structured markdown + rich metadata via deterministic extraction (Trafilatura + Markdownify), generates semantic vector embeddings, and stores them in a shared database to power KIIS's investment intelligence.
 
 ---
 
@@ -9,7 +9,7 @@ ReWeb is a secure, automated web-document ingestion service that fetches raw web
 Investment research requires reading many web articles, reports, and filings. However:
 - **Noise**: Web pages are bloated with ads, navigation bars, tracking scripts, and stylesheets, which clutter reader views and consume excessive LLM context tokens.
 - **Lost Context**: Converting HTML to clean, readable text is hard to do consistently.
-- **LLM Cost & Bottlenecks**: Sending raw or semi-clean HTML directly to LLMs is expensive, slow, and unreliable.
+- **Fetch Reliability**: Many sites block automated requests or require JavaScript rendering, making naive fetching unreliable.
 - **Searchability Gap**: Raw text is not searchable by concept, theme, or semantic intent without embedding vectors.
 
 ReWeb reduces the operational cost of ingestion by converting any web page into standard, clean, highly searchable investment intelligence.
@@ -18,9 +18,10 @@ ReWeb reduces the operational cost of ingestion by converting any web page into 
 
 ## 3) What ReWeb Is
 ReWeb is a backend service designed to own the document pre-processing and embedding lifecycle. It provides:
-- Clean HTML-to-Markdown conversions.
-- Automated document classification (e.g., article vs. report vs. press release) and tag extraction.
-- Automatic extraction of publication dates, authors, sentiment, and key entities.
+- Clean HTML-to-Markdown conversions via Trafilatura (deterministic extraction) and Markdownify.
+- Metadata extraction from HTML `<head>` tags (title, description, publication date, author, document type, language).
+- Automatic image tag normalization for clean markdown output.
+- Firecrawl fallback for blocked or JS-heavy pages.
 - BGE semantic embedding vectors.
 - Strict deduplication based on canonical URLs and content hashes.
 
@@ -50,18 +51,24 @@ A dense vector representation of the document's markdown content, used to enable
 ### 6.3 URL Normalization
 The process of cleaning a web address to establish a single, unique identifier for a piece of content, preventing redundant processing.
 
+### 6.4 Firecrawl Fallback
+An alternative fetch mechanism used when direct HTTP fetching fails (e.g., due to bot detection or rate limiting). Firecrawl returns raw HTML which is then processed through the same extraction pipeline, ensuring consistent output quality. Firecrawl's own markdown generation is intentionally not used.
+
 ---
 
 ## 7) Key Product Requirements
 
 ### 7.1 Automatic Deduplication
-If the system is asked to ingest `https://site.com/article?utm_source=twitter` and it has already ingested `https://site.com/article`, it must instantly return the existing record instead of fetching, cleaning, calling the LLM, or generating embeddings again.
+If the system is asked to ingest `https://site.com/article?utm_source=twitter` and it has already ingested `https://site.com/article`, it must instantly return the existing record instead of fetching, extracting, or generating embeddings again.
 
-### 7.2 Strict HTML Cleaning
-Math symbols and MathML annotations must be preserved and converted into clean LaTeX inline blocks. Ads, footers, headers, nav panels, and tracking tags must be strictly purged before the LLM sees the content.
+### 7.2 Deterministic Content Extraction
+Content extraction is performed using Trafilatura (deterministic, no LLM cost) followed by image normalization and Markdownify conversion. This ensures consistent, reproducible output without depending on LLM availability or cost.
 
-### 7.3 Schema Coexistence
+### 7.3 Fetch Reliability
+The service must gracefully handle sites that block automated requests. When direct fetching fails and Firecrawl is configured, the system should automatically fall back to Firecrawl, respecting free-tier rate limits (10 RPM, 2 concurrent requests).
+
+### 7.4 Schema Coexistence
 ReWeb must store its tables in the same PostgreSQL database as KIIS but kept completely separate inside a `reweb` schema to prevent name collisions and ease database backups.
 
-### 7.4 Secure Communication
+### 7.5 Secure Communication
 Because it is exposed to the internet to allow remote ingestion, all modifying routes require a secure Bearer Token.

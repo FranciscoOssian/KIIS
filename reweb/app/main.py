@@ -27,7 +27,7 @@ app = FastAPI(
     description=(
         "Web document ingestion backend for KIIS. "
         "Fetches web pages, cleans HTML, extracts structured markdown "
-        "and metadata via LLM, generates embeddings, and stores results."
+        "and metadata, generates embeddings, and stores results."
     ),
     version="0.1.0",
 )
