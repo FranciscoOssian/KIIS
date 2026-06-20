@@ -196,7 +196,38 @@ Subtasks or subagents can be used, but they must have narrow roles and bounded c
 
 ---
 
-## 10) Search and Research
+## 10) Chat Architecture
+
+The chat system is built on the Vercel AI SDK, which handles streaming, multi-turn tool loops, and client-side state management.
+
+### 10.1 Layers
+
+The architecture is divided into four layers:
+
+- **Provider Registry** (`lib/llm/providers.ts`): central registry for LLM providers (DeepSeek, Qwen, NVIDIA). Each provider is configured via environment variables and returns a `LanguageModel` instance via `getModel()`.
+- **Tools** (`lib/llm/tools/reweb.ts`): tool definitions using the AI SDK `tool()` helper with Zod input schemas. Currently provides a web-fetch tool via the ReWeb service. Adding a new tool requires creating a definition in `lib/llm/tools/` and passing it to `streamText({tools})` in the route.
+- **Route** (`app/api/chat/route.ts`): thin endpoint using `streamText()` with multi-step enabled (`stopWhen: stepCountIs(5)`). Delegates model selection to `getModel()`, tool execution to the SDK, and returns a streaming response via `toUIMessageStreamResponse()`.
+- **UI** (`app/page.tsx`): client component using `useChat` from `@ai-sdk/react` with `DefaultChatTransport`. Renders text parts through `processMd` (remark/rehype markdown pipeline).
+
+### 10.2 Streaming Protocol
+
+The route uses `streamText()` from the AI SDK, which manages the entire streaming lifecycle. The response is returned via `result.toUIMessageStreamResponse()`, producing a standard `Response` that the AI SDK client (`useChat`) consumes natively. No manual SSE encoding is required.
+
+### 10.3 Multi-Turn Loop
+
+The AI SDK's `streamText()` with `tools` and `stopWhen: stepCountIs(5)` manages the multi-turn loop automatically. When the model returns tool calls, the SDK executes each tool, feeds the results back as a new step, and continues. The loop terminates when the model responds without tool calls or the step count limit is reached.
+
+### 10.4 Provider Configuration
+
+Providers are configured via environment variables and registered in `lib/llm/providers.ts`. The default provider is selected via `DEFAULT_LLM_PROVIDER` (defaults to `"deepseek"`). Each provider supports its own set of env vars:
+
+- **DeepSeek**: `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` (default: `deepseek-chat`)
+- **Qwen**: `QWEN_API_KEY`, `QWEN_API_BASE_URL`, `QWEN_MODEL` (default: `qwen-max`)
+- **NVIDIA**: `NVIDIA_API_KEY`, `NVIDIA_API_BASE_URL`, `NVIDIA_MODEL` (default: `meta/llama-3.1-8b-instruct`)
+
+---
+
+## 11) Search and Research
 The system should support:
 - web search,
 - document search (leveraging BGE embeddings stored in `reweb.web_document_embeddings` for semantic matches),
@@ -208,7 +239,7 @@ Important: search results should not become knowledge automatically without cura
 
 ---
 
-## 11) User-Facing vs Internal View
+## 12) User-Facing vs Internal View
 
 ### User-facing
 - dashboard
@@ -232,7 +263,7 @@ The product should expose meaning first and machinery second.
 
 ---
 
-## 12) Input Channels
+## 13) Input Channels
 The system should support:
 - PDF upload,
 - CSV upload,
@@ -243,7 +274,7 @@ The system should support:
 
 ---
 
-## 13) Storage Direction
+## 14) Storage Direction
 The system should preserve:
 - raw inputs,
 - canonical entities,
@@ -256,7 +287,7 @@ The storage design should make it possible to revisit old reasoning without redo
 
 ---
 
-## 14) Cost Control
+## 15) Cost Control
 The system should aggressively avoid repeated work:
 - cache parsing,
 - cache fetches (delegated to ReWeb URL deduplication),
@@ -271,7 +302,7 @@ Research should be progressive:
 
 ---
 
-## 15) Error Handling and Confidence
+## 16) Error Handling and Confidence
 The system should never present uncertain outputs as certainty.
 
 Important/core claims should ideally include:

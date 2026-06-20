@@ -4,8 +4,9 @@ export async function POST(request: Request) {
   try {
     const { url, target_language } = await request.json();
     
-    const rewebUrl = 'http://localhost:8000';
+    const rewebUrl = process.env.REWEB_URL || 'http://localhost:8000';
     const rewebToken = process.env.REWEB_API_TOKEN;
+    if (!rewebToken) return NextResponse.json({ error: 'Missing REWEB_API_TOKEN' }, { status: 500 });
 
     const response = await fetch(`${rewebUrl}/restruct`, {
       method: 'POST',
