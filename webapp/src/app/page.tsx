@@ -7,7 +7,7 @@ import processMd from "@/lib/remark/processMd";
 
 function MessageContent({ content }: { content: string }) {
   const [html, setHtml] = useState("");
-  const contentRef = useRef(content);
+  const contentRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (contentRef.current !== content) {
@@ -29,7 +29,7 @@ export default function Page() {
     <main className="max-w-3xl mx-auto p-4">
       <h1 className="text-2xl font-bold mb-4">KIIS Chat</h1>
 
-      <div className="border rounded p-4 h-[500px] overflow-y-auto mb-4">
+      <div className="border rounded p-4 h-125 overflow-y-auto mb-4">
         {messages.map((message) => (
           <div
             key={message.id}
