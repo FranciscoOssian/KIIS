@@ -51,7 +51,19 @@ A dense vector representation of the document's markdown content, used to enable
 ### 6.3 URL Normalization
 The process of cleaning a web address to establish a single, unique identifier for a piece of content, preventing redundant processing.
 
-### 6.4 Firecrawl Fallback
+### 6.5 Adaptive TTL Cache
+
+The cache is not permanent. Each document has a **TTL (time-to-live)** — an `Interval` value that determines how long the cached content is considered valid. `expires_at` is computed as `updated_at + ttl` and is **not** persisted; it is calculated at response time.
+
+Key concepts:
+- **`updated_at`**: Changes whenever the document content actually changes.
+- **`last_checked_at`**: Records the last time the URL was actually fetched and checked against its source — can advance even when content hasn't changed.
+- **Adaptive behavior**:
+  - Content changes → TTL is halved (minimum 15 minutes).
+  - Content unchanged → TTL is doubled (maximum 30 days).
+  - Initial TTL for new documents: 1 hour.
+
+### 6.6 Firecrawl Fallback
 An alternative fetch mechanism used when direct HTTP fetching fails (e.g., due to bot detection or rate limiting). Firecrawl returns raw HTML which is then processed through the same extraction pipeline, ensuring consistent output quality. Firecrawl's own markdown generation is intentionally not used.
 
 ---
@@ -59,7 +71,9 @@ An alternative fetch mechanism used when direct HTTP fetching fails (e.g., due t
 ## 7) Key Product Requirements
 
 ### 7.1 Automatic Deduplication
-If the system is asked to ingest `https://site.com/article?utm_source=twitter` and it has already ingested `https://site.com/article`, it must instantly return the existing record instead of fetching, extracting, or generating embeddings again.
+If the system is asked to ingest `https://site.com/article?utm_source=twitter` and it has already ingested `https://site.com/article`, it must check its cache:
+- If the cached record is **still valid** (within TTL), instantly return the existing record instead of fetching, extracting, or generating embeddings again (`cached=true`).
+- If the cached record has **expired** (past TTL), re-fetch the URL, compare content, and return with `cached=false`.
 
 ### 7.2 Deterministic Content Extraction
 Content extraction is performed using Trafilatura (deterministic, no LLM cost) followed by image normalization and Markdownify conversion. This ensures consistent, reproducible output without depending on LLM availability or cost.

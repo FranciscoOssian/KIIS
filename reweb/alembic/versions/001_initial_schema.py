@@ -44,6 +44,8 @@ def upgrade() -> None:
         sa.Column("extraction_version", sa.String(20), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
+        sa.Column("ttl", sa.Interval(), nullable=False, server_default=sa.text("INTERVAL '1 hour'")),
+        sa.Column("last_checked_at", sa.DateTime(timezone=True), nullable=True),
         schema="reweb",
     )
 

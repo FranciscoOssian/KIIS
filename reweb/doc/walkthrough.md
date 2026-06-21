@@ -65,7 +65,9 @@ uvicorn app.main:app --reload --port 8000
 URL
  │
  ▼
-Normalize URL ──→ Dedup check ──→ (cached? return existing)
+Normalize URL ──→ Cache check (ttl?)
+                     ├── válido ──→ return existing (cached=True)
+                     └── expirado/novo ──→ Fetch HTML
  │
  ▼
 Fetch HTML (httpx)
@@ -96,6 +98,9 @@ Generate BGE embedding
  │
  ▼
 Persist (PostgreSQL)
+ │
+ ▼
+[revalidation only] Compare hash → adapt TTL
 ```
 
 ### 2.2 Firecrawl Fallback
@@ -159,6 +164,9 @@ Authenticated ingestion endpoint. Converts a URL into structured data.
       "extraction_version": "1.0.0",
       "created_at": "2026-06-16T13:00:00Z",
       "updated_at": "2026-06-16T13:00:00Z",
+      "ttl": 3600.0,
+      "last_checked_at": "2026-06-16T13:00:00Z",
+      "expires_at": "2026-06-16T14:00:00Z",
       "embeddings": [
         {
           "id": "f5c3d66f-6gc6-49fb-9703-g057d936b3eg",
@@ -243,7 +251,23 @@ Markdownify options are defined in `_MARKDOWNIFY_OPTS` in `app/services/pipeline
 - **Rate limits**: Adjust `FIRECRAWL_MAX_RPM` and `FIRECRAWL_MAX_CONCURRENCY` if you upgrade to a paid Firecrawl plan.
 - **Behavior**: Firecrawl is only used when a direct fetch fails. It is never used as the primary fetcher.
 
-### 4.5 Switching Embedding Models
+### 4.5 TTL Configuration
+
+The service uses an **adaptive TTL cache** for web documents:
+
+- **Initial TTL**: 1 hour (set for new documents).
+- **Content changed** (revalidation): TTL is halved (`ttl = max(ttl / 2, 15 min)`).
+- **Content unchanged** (revalidation): TTL is doubled (`ttl = min(ttl * 2, 30 days)`).
+- **Minimum TTL**: 15 minutes — prevents excessive re-fetching of volatile content.
+- **Maximum TTL**: 30 days — prevents stale caches from persisting too long.
+
+Key behavior:
+- `expires_at = updated_at + ttl` — computed at response time, not persisted.
+- `last_checked_at` is updated on every revalidation (even if content hasn't changed).
+- `updated_at` only changes when content actually changes — this distinction allows the API consumer to know whether the document itself was modified.
+- On revalidation with unchanged content, a targeted SQL `UPDATE` is used to avoid triggering `updated_at`.
+
+### 4.6 Switching Embedding Models
 - **Embedding Model**: If you decide to transition from BGE Small (384 dims) to a larger model (e.g. `BAAI/bge-large-en-v1.5` with 1024 dims):
   1. Open `.env` and set `EMBEDDING_MODEL=BAAI/bge-large-en-v1.5`.
   2. Open `app/config.py` and update `embedding_dimensions` to `1024`.

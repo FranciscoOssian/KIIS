@@ -16,7 +16,7 @@ import asyncio
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from markdownify import markdownify as md
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,6 +44,11 @@ _MARKDOWNIFY_OPTS = dict(
     autolinks=True,
 )
 
+# TTL cache control constants
+_DEFAULT_TTL = timedelta(hours=1)
+_MIN_TTL = timedelta(minutes=15)
+_MAX_TTL = timedelta(days=30)
+
 
 @dataclass
 class PipelineResult:
@@ -55,39 +60,56 @@ class PipelineResult:
 async def run(url: str, session: AsyncSession, target_language: str = "original") -> PipelineResult:
     """Execute the full extraction pipeline for *url*.
 
-    If a document with the same normalized URL already exists,
-    returns it immediately (cached=True).
+    Three possible outcomes:
+      1. New URL            → fetch, process, save, return (cached=False)
+      2. Cached & valid TTL → return existing (cached=True)
+      3. Cached & expired   → re-fetch, re-process, adapt TTL (cached=False)
     """
-    # ── Step 1: Normalize and deduplicate ──────────────────────────
     normalized = url_utils.normalize_url(url)
     logger.info("Normalized URL: %s → %s", url, normalized)
 
     existing = await persistence.find_by_normalized_url(session, normalized)
     if existing is not None:
-        logger.info("Cache hit for %s (document %s)", normalized, existing.id)
-        return PipelineResult(document=existing, cached=True)
+        now = datetime.now(timezone.utc)
+        expires_at = existing.updated_at + existing.ttl
+        if now <= expires_at:
+            logger.info("Cache valid for %s (document %s)", normalized, existing.id)
+            return PipelineResult(document=existing, cached=True)
+        logger.info("Cache expired for %s — revalidating", normalized)
+        return await _revalidate(existing, url, normalized, session, target_language)
 
-    # ── Step 2: Fetch HTML (direct, or Firecrawl fallback) ─────────
+    return await _fetch_and_save(url, normalized, session, target_language)
+
+
+async def _fetch_and_save(
+    url: str,
+    normalized: str,
+    session: AsyncSession,
+    target_language: str = "original",
+) -> PipelineResult:
+    """Fetch, extract, and persist a new document (no prior cache)."""
+    # ── Fetch HTML ─────────────────────────────────────────────────
     logger.info("Fetching HTML from %s", url)
     raw_html = await fetcher.fetch_html(url)
 
-    # ── Step 3: Extract metadata ───────────────────────────────────
+    # ── Extract metadata ───────────────────────────────────────────
     logger.info("Extracting metadata...")
     extracted_meta = await asyncio.to_thread(_parse_metadata, raw_html)
 
-    # ── Step 4: Trafilatura content extraction (HTML) ──────────────
+    # ── Trafilatura content extraction ─────────────────────────────
     logger.info("Running Trafilatura content extraction...")
     extracted_html = await asyncio.to_thread(
         extract,
         raw_html,
         output_format="html",
         include_comments=True,
+        include_links=True,
         include_tables=True,
         include_images=True,
         favor_recall=True,
     )
 
-    # ── Step 5–7: clean → markdownify → word-spacing fix ──────────
+    # ── clean → markdownify → word-spacing fix ─────────────────────
     if extracted_html:
         logger.info("Cleaning extracted HTML...")
         cleaned_html = await asyncio.to_thread(cleaner.clean_html, extracted_html)
@@ -100,11 +122,11 @@ async def run(url: str, session: AsyncSession, target_language: str = "original"
     else:
         extracted_markdown = ""
 
-    # ── Step 8: Generate embedding ──────────────────────────────────
+    # ── Generate embedding ─────────────────────────────────────────
     logger.info("Generating embedding...")
     embedding_vector = await embedder.generate_embedding(extracted_markdown)
 
-    # ── Step 9: Compute hashes and persist ──────────────────────────
+    # ── Compute hashes and persist ─────────────────────────────────
     c_hash = (
         url_utils.content_hash(extracted_markdown)
         if extracted_markdown else None
@@ -135,10 +157,104 @@ async def run(url: str, session: AsyncSession, target_language: str = "original"
         embedding_vector=embedding_vector,
         embedding_model=settings.embedding_model,
         embedding_dimensions=settings.embedding_dimensions,
+        ttl=_DEFAULT_TTL,
+        last_checked_at=datetime.now(timezone.utc),
     )
 
     logger.info("Document saved: %s", document.id)
     return PipelineResult(document=document, cached=False)
+
+
+async def _revalidate(
+    existing: WebDocument,
+    url: str,
+    normalized: str,
+    session: AsyncSession,
+    target_language: str = "original",
+) -> PipelineResult:
+    """Re-fetch an expired document, compare content, and adapt TTL."""
+    # ── Fetch HTML ─────────────────────────────────────────────────
+    logger.info("Re-fetching HTML from %s", url)
+    raw_html = await fetcher.fetch_html(url)
+
+    # ── Extract metadata ───────────────────────────────────────────
+    logger.info("Extracting metadata...")
+    extracted_meta = await asyncio.to_thread(_parse_metadata, raw_html)
+
+    # ── Trafilatura content extraction ─────────────────────────────
+    logger.info("Running Trafilatura content extraction...")
+    extracted_html = await asyncio.to_thread(
+        extract,
+        raw_html,
+        output_format="html",
+        include_comments=True,
+        include_tables=True,
+        include_images=True,
+        favor_recall=True,
+    )
+
+    # ── clean → markdownify → word-spacing fix ─────────────────────
+    if extracted_html:
+        logger.info("Cleaning extracted HTML...")
+        cleaned_html = await asyncio.to_thread(cleaner.clean_html, extracted_html)
+
+        logger.info("Converting HTML to Markdown...")
+        raw_markdown = await asyncio.to_thread(md, cleaned_html, **_MARKDOWNIFY_OPTS)
+
+        logger.info("Post-processing markdown...")
+        extracted_markdown = _CAMEL_WORD_RE.sub(r"\1 \2", raw_markdown)
+    else:
+        extracted_markdown = ""
+
+    # ── Generate embedding ─────────────────────────────────────────
+    logger.info("Generating embedding...")
+    embedding_vector = await embedder.generate_embedding(extracted_markdown)
+
+    # ── Compute hash and compare ───────────────────────────────────
+    new_hash = (
+        url_utils.content_hash(extracted_markdown)
+        if extracted_markdown else None
+    )
+    now = datetime.now(timezone.utc)
+
+    parsed_date = _parse_datetime(extracted_meta.get("published_at"))
+
+    metadata_json = {}
+    if extracted_meta.get("author"):
+        metadata_json["author"] = extracted_meta["author"]
+
+    if new_hash != existing.content_hash:
+        # Content changed → reduce TTL
+        new_ttl = max(existing.ttl / 2, _MIN_TTL) if existing.ttl else _DEFAULT_TTL
+        logger.info("Content changed for %s — reducing TTL to %s", normalized, new_ttl)
+        await persistence.update_document_content(
+            session, existing,
+            markdown=extracted_markdown,
+            content_hash=new_hash,
+            title=extracted_meta.get("title"),
+            summary=extracted_meta.get("summary"),
+            document_type=extracted_meta.get("document_type"),
+            language=extracted_meta.get("language"),
+            published_at=parsed_date,
+            metadata=metadata_json,
+            embedding_vector=embedding_vector,
+            embedding_model=settings.embedding_model,
+            embedding_dimensions=settings.embedding_dimensions,
+            ttl=new_ttl,
+            last_checked_at=now,
+        )
+    else:
+        # Content unchanged → increase TTL
+        new_ttl = min(existing.ttl * 2, _MAX_TTL) if existing.ttl else _DEFAULT_TTL
+        logger.info("Content unchanged for %s — increasing TTL to %s", normalized, new_ttl)
+        await persistence.update_document_checked(
+            session, existing,
+            ttl=new_ttl,
+            last_checked_at=now,
+        )
+
+    await session.refresh(existing)
+    return PipelineResult(document=existing, cached=False)
 
 
 def _parse_metadata(html: str) -> dict:

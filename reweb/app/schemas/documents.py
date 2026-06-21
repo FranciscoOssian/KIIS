@@ -1,7 +1,7 @@
 """Pydantic schemas for API request/response validation."""
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from pydantic import BaseModel, ConfigDict, HttpUrl
 
@@ -48,6 +48,9 @@ class WebDocumentResponse(BaseModel):
     extraction_version: str
     created_at: datetime
     updated_at: datetime
+    ttl: timedelta | None = None
+    last_checked_at: datetime | None = None
+    expires_at: datetime | None = None
     embeddings: list[EmbeddingInfo] = []
 
 

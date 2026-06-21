@@ -1,9 +1,9 @@
 """WebDocument model — the core entity for ingested web pages."""
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from sqlalchemy import DateTime, Index, String, Text, func
+from sqlalchemy import DateTime, Index, Interval, String, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -70,6 +70,17 @@ class WebDocument(Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    # TTL cache control
+    ttl: Mapped[timedelta] = mapped_column(
+        Interval(), nullable=False,
+        server_default=func.text("INTERVAL '1 hour'"),
+        comment="Time-to-live: how long the cached content is considered valid"
+    )
+    last_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+        comment="Last time the URL was actually fetched and checked"
     )
 
     # Relationships

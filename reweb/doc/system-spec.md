@@ -51,6 +51,8 @@ Stores parsed and extracted data:
 - `source_domain` (VARCHAR(255))
 - `metadata` (JSONB): Extensible field for author, reading time, entities, sentiment, etc.
 - `extraction_version` (VARCHAR(20))
+- `ttl` (INTERVAL, default `'1 hour'`): Time-to-live — how long the cached content is considered valid.
+- `last_checked_at` (TIMESTAMPTZ, nullable): Last time the URL was actually fetched and checked.
 - `created_at`, `updated_at` (TIMESTAMPTZ)
 
 ### 3.2 `reweb.web_document_embeddings`
@@ -71,7 +73,10 @@ The extraction pipeline converts a raw URL into structured, clean markdown with 
 For every request received on `POST /restruct`:
 
 1. **Normalize**: Canonicalize the submitted URL (strip tracking params, lowercase host, remove fragments).
-2. **Deduplicate Check**: Look up the `normalized_url` in `reweb.web_documents`. If found, immediately bypass steps 3-9 and return the existing record (cached).
+2. **Cache Check**: Look up the `normalized_url` in `reweb.web_documents`.
+   - If **not found**: proceed to step 3 (full ingestion).
+   - If **found and still valid** (`now <= updated_at + ttl`): immediately bypass steps 3-10 and return the existing record (`cached=True`).
+   - If **found but expired** (`now > updated_at + ttl`): proceed to revalidation (steps 3-10, then content comparison and TTL adaptation).
 3. **Fetch HTML**: Async download of raw HTML.
    - **Primary path**: Direct `httpx` request with browser-like headers, redirects, and configurable timeout.
    - **Fallback path**: If the direct fetch fails (timeout, HTTP error, network error) **and** a `FIRECRAWL_API_KEY` is configured, the fetcher falls back to Firecrawl's scrape endpoint requesting only raw HTML. The HTML obtained via Firecrawl continues through the exact same pipeline — it is never converted to markdown by Firecrawl itself, ensuring output consistency.
@@ -82,6 +87,9 @@ For every request received on `POST /restruct`:
 8. **Post-processing**: Fix word-spacing artifacts where camelCase words get glued together by Trafilatura (e.g. `wordSpacing` → `word Spacing`) using `re.sub(r'([a-z])([A-Z])', r'\1 \2', ...)`.
 9. **Embed**: Generate a 384-dimensional vector embedding of the final markdown using `SentenceTransformer` (BGE-small) locally.
 10. **Save**: Persist the `WebDocument` and `WebDocumentEmbedding` to PostgreSQL in a single database transaction.
+11. **Content Comparison & TTL Adaptation** (revalidation only):
+    - If content hash **changed**: `ttl = max(ttl / 2, 15min)`, update all fields and regenerate embedding.
+    - If content hash **unchanged**: `ttl = min(ttl * 2, 30d)`, update only `ttl` and `last_checked_at` (keeps `updated_at` unchanged).
 
 ### 4.1 Pipeline Diagram
 
@@ -89,7 +97,9 @@ For every request received on `POST /restruct`:
 URL
  │
  ▼
-Normalize URL ──→ Dedup check ──→ (cached? return existing)
+Normalize URL ──→ Cache check (ttl?)
+                     ├── válido ──→ return existing (cached=True)
+                     └── expirado/novo ──→ Fetch HTML
  │
  ▼
 Fetch HTML (httpx)
@@ -120,7 +130,28 @@ Generate BGE embedding
  │
  ▼
 Persist (PostgreSQL)
+ │
+ ▼
+[revalidation only] Compare hash → adapt TTL
 ```
+
+---
+
+### 4.2 Adaptive TTL
+
+The TTL adapts automatically based on content stability:
+
+| Scenario | TTL Change |
+|---|---|
+| New document | `_DEFAULT_TTL` = 1 hour |
+| Content changed (revalidation) | `ttl = max(ttl / 2, 15 min)` |
+| Content unchanged (revalidation) | `ttl = min(ttl * 2, 30 days)` |
+
+- **Minimum TTL**: 15 minutes — prevents excessive fetch frequency.
+- **Maximum TTL**: 30 days — prevents stale caches from lingering indefinitely.
+- `last_checked_at` is updated on every revalidation, regardless of content change.
+- `updated_at` only changes when content actually changes (ORM `onupdate`).
+- On revalidation with unchanged content, a targeted `UPDATE` is used to avoid triggering `updated_at`.
 
 ---
 

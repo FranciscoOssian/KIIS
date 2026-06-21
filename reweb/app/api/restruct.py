@@ -21,6 +21,7 @@ limiter = Limiter(key_func=get_remote_address)
 
 def _doc_to_response(doc) -> WebDocumentResponse:
     """Map a WebDocument ORM instance to its Pydantic response."""
+    expires_at = doc.updated_at + doc.ttl if doc.updated_at and doc.ttl else None
     return WebDocumentResponse(
         id=doc.id,
         url=doc.url,
@@ -38,6 +39,9 @@ def _doc_to_response(doc) -> WebDocumentResponse:
         extraction_version=doc.extraction_version,
         created_at=doc.created_at,
         updated_at=doc.updated_at,
+        ttl=doc.ttl,
+        last_checked_at=doc.last_checked_at,
+        expires_at=expires_at,
         embeddings=doc.embeddings,
     )
 
