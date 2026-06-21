@@ -22,12 +22,15 @@ from markdownify import markdownify as md
 from sqlalchemy.ext.asyncio import AsyncSession
 from trafilatura import extract
 
+from bs4 import BeautifulSoup
+
 from app.config import settings
 from app.models.web_document import WebDocument
 from app.services import (
     cleaner,
     embedder,
     fetcher,
+    link_preserver,
     persistence,
     url_utils,
 )
@@ -92,9 +95,12 @@ async def _fetch_and_save(
     logger.info("Fetching HTML from %s", url)
     raw_html = await fetcher.fetch_html(url)
 
+    # ── Parse HTML once for reuse ─────────────────────────────────
+    soup = await asyncio.to_thread(BeautifulSoup, raw_html, "lxml")
+
     # ── Extract metadata ───────────────────────────────────────────
     logger.info("Extracting metadata...")
-    extracted_meta = await asyncio.to_thread(_parse_metadata, raw_html)
+    extracted_meta = await asyncio.to_thread(_parse_metadata, raw_html, soup)
 
     # ── Trafilatura content extraction ─────────────────────────────
     logger.info("Running Trafilatura content extraction...")
@@ -109,7 +115,7 @@ async def _fetch_and_save(
         favor_recall=True,
     )
 
-    # ── clean → markdownify → word-spacing fix ─────────────────────
+    # ── clean → markdownify → word-spacing fix → reapply links ────
     if extracted_html:
         logger.info("Cleaning extracted HTML...")
         cleaned_html = await asyncio.to_thread(cleaner.clean_html, extracted_html)
@@ -119,6 +125,10 @@ async def _fetch_and_save(
 
         logger.info("Post-processing markdown...")
         extracted_markdown = _CAMEL_WORD_RE.sub(r"\1 \2", raw_markdown)
+
+        original_links = await asyncio.to_thread(link_preserver.extract_links, raw_html, url, soup)
+        if original_links:
+            extracted_markdown = await asyncio.to_thread(link_preserver.reapply_links, extracted_markdown, original_links)
     else:
         extracted_markdown = ""
 
@@ -177,9 +187,12 @@ async def _revalidate(
     logger.info("Re-fetching HTML from %s", url)
     raw_html = await fetcher.fetch_html(url)
 
+    # ── Parse HTML once for reuse ─────────────────────────────────
+    soup = await asyncio.to_thread(BeautifulSoup, raw_html, "lxml")
+
     # ── Extract metadata ───────────────────────────────────────────
     logger.info("Extracting metadata...")
-    extracted_meta = await asyncio.to_thread(_parse_metadata, raw_html)
+    extracted_meta = await asyncio.to_thread(_parse_metadata, raw_html, soup)
 
     # ── Trafilatura content extraction ─────────────────────────────
     logger.info("Running Trafilatura content extraction...")
@@ -193,7 +206,7 @@ async def _revalidate(
         favor_recall=True,
     )
 
-    # ── clean → markdownify → word-spacing fix ─────────────────────
+    # ── clean → markdownify → word-spacing fix → reapply links ────
     if extracted_html:
         logger.info("Cleaning extracted HTML...")
         cleaned_html = await asyncio.to_thread(cleaner.clean_html, extracted_html)
@@ -203,6 +216,10 @@ async def _revalidate(
 
         logger.info("Post-processing markdown...")
         extracted_markdown = _CAMEL_WORD_RE.sub(r"\1 \2", raw_markdown)
+
+        original_links = await asyncio.to_thread(link_preserver.extract_links, raw_html, url, soup)
+        if original_links:
+            extracted_markdown = await asyncio.to_thread(link_preserver.reapply_links, extracted_markdown, original_links)
     else:
         extracted_markdown = ""
 
@@ -257,10 +274,11 @@ async def _revalidate(
     return PipelineResult(document=existing, cached=False)
 
 
-def _parse_metadata(html: str) -> dict:
+def _parse_metadata(html: str, soup: BeautifulSoup | None = None) -> dict:
     """Extract metadata fields from HTML using BeautifulSoup."""
-    from bs4 import BeautifulSoup
-    soup = BeautifulSoup(html, "lxml")
+    if soup is None:
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(html, "lxml")
 
     meta = {
         "title": None,

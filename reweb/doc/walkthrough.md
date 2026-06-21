@@ -66,8 +66,8 @@ URL
  │
  ▼
 Normalize URL ──→ Cache check (ttl?)
-                     ├── válido ──→ return existing (cached=True)
-                     └── expirado/novo ──→ Fetch HTML
+                      ├── válido ──→ return existing (cached=True)
+                      └── expirado/novo ──→ Fetch HTML
  │
  ▼
 Fetch HTML (httpx)
@@ -75,11 +75,15 @@ Fetch HTML (httpx)
  ├── success ──→ continue
  │
  └── failure ──→ Firecrawl configured?
-                     ├── yes ──→ Firecrawl scrape (HTML only) ──→ continue
-                     └── no  ──→ 502 FetchError
+                      ├── yes ──→ Firecrawl scrape (HTML only) ──→ continue
+                      └── no  ──→ 502 FetchError
  │
  ▼
-Extract Metadata (BeautifulSoup → <head> meta tags)
+Parse HTML once (BeautifulSoup → shared soup)
+ │
+ ├── Extract Metadata (<head> meta tags)
+ │
+ └── Extract Links (<a> tags, resolve relative URLs)
  │
  ▼
 Trafilatura extract (output_format="html", favor_recall=True)
@@ -92,6 +96,9 @@ Markdownify (ATX headings, autolinks, strip nav/footer/header)
  │
  ▼
 Post-process (fix camelCase word spacing artifacts)
+ │
+ ▼
+Reapply Links (text → [text](url), skipping existing markdown links)
  │
  ▼
 Generate BGE embedding
@@ -267,7 +274,19 @@ Key behavior:
 - `updated_at` only changes when content actually changes — this distinction allows the API consumer to know whether the document itself was modified.
 - On revalidation with unchanged content, a targeted SQL `UPDATE` is used to avoid triggering `updated_at`.
 
-### 4.6 Switching Embedding Models
+### 4.6 Link Preservation
+
+The pipeline includes a link preservation step that recovers `<a>` links stripped by Trafilatura:
+
+- **Extraction**: Before Trafilatura runs, all `<a href="...">` tags are extracted from the raw HTML using BeautifulSoup. Relative URLs are resolved to absolute using `urllib.parse.urljoin` with the page URL as base.
+- **Reapplication**: After markdown conversion and camelCase post-processing, the extracted links are reapplied as `[text](url)` markdown syntax. Existing markdown links (preserved by markdownify) are protected via placeholder substitution — link text already inside `[...](...)` is never double-wrapped.
+- **Known limitation**: If the same text appears multiple times, only the first unlinked occurrence is replaced. If an earlier occurrence corresponds to a different link, the replacement is misplaced. This is inherent to text-based matching.
+- **When skipped**: If Trafilatura returns no content (`None`), the link extraction and reapplication steps are both skipped entirely.
+- **Implementation**: `app/services/link_preserver.py` exposes `extract_links(html, base_url, soup=None)` and `reapply_links(markdown, links)`.
+
+The shared BeautifulSoup parse (step 4 of the pipeline diagram) avoids parsing the HTML twice — the same soup object feeds both metadata extraction and link extraction.
+
+### 4.7 Switching Embedding Models
 - **Embedding Model**: If you decide to transition from BGE Small (384 dims) to a larger model (e.g. `BAAI/bge-large-en-v1.5` with 1024 dims):
   1. Open `.env` and set `EMBEDDING_MODEL=BAAI/bge-large-en-v1.5`.
   2. Open `app/config.py` and update `embedding_dimensions` to `1024`.
