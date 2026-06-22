@@ -205,7 +205,7 @@ The chat system is built on the Vercel AI SDK, which handles streaming, multi-tu
 The architecture is divided into four layers:
 
 - **Provider Registry** (`lib/llm/providers.ts`): central registry for LLM providers (DeepSeek, Qwen, NVIDIA). Each provider is configured via environment variables and returns a `LanguageModel` instance via `getModel()`.
-- **Tools** (`lib/llm/tools/reweb.ts`): tool definitions using the AI SDK `tool()` helper with Zod input schemas. Currently provides a web-fetch tool via the ReWeb service. Adding a new tool requires creating a definition in `lib/llm/tools/` and passing it to `streamText({tools})` in the route.
+- **Tools** (`lib/llm/tools/`): tool definitions using the AI SDK `tool()` helper with Zod input schemas. Currently provides `reweb` (web-fetch via the ReWeb service) and `webSearch` (web search via a local SearXNG instance). Adding a new tool requires creating a definition in `lib/llm/tools/` and passing it to `streamText({tools})` in the route.
 - **Route** (`app/api/chat/route.ts`): thin endpoint using `streamText()` with multi-step enabled (`stopWhen: stepCountIs(5)`). Delegates model selection to `getModel()`, tool execution to the SDK, and returns a streaming response via `toUIMessageStreamResponse()`.
 - **UI** (`app/page.tsx`): client component using `useChat` from `@ai-sdk/react` with `DefaultChatTransport`. Renders text parts through `processMd` (remark/rehype markdown pipeline).
 
@@ -221,7 +221,7 @@ The AI SDK's `streamText()` with `tools` and `stopWhen: stepCountIs(5)` manages 
 
 Providers are configured via environment variables and registered in `lib/llm/providers.ts`. The default provider is selected via `DEFAULT_LLM_PROVIDER` (defaults to `"deepseek"`). Each provider supports its own set of env vars:
 
-- **DeepSeek**: `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` (default: `deepseek-chat`)
+- **DeepSeek**: `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` (default: `deepseek-v4-flash`)
 - **Qwen**: `QWEN_API_KEY`, `QWEN_API_BASE_URL`, `QWEN_MODEL` (default: `qwen-max`)
 - **NVIDIA**: `NVIDIA_API_KEY`, `NVIDIA_API_BASE_URL`, `NVIDIA_MODEL` (default: `meta/llama-3.1-8b-instruct`)
 

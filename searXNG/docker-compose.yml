@@ -1,0 +1,25 @@
+services:
+  searxng:
+    container_name: searxng
+    image: docker.io/searxng/searxng:${SEARXNG_VERSION}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:8080"
+    env_file:
+      - .env
+    volumes:
+      - ./searxng-config:/etc/searxng
+      - searxng-cache:/var/cache/searxng
+    depends_on:
+      - valkey
+
+  valkey:
+    container_name: searxng-valkey
+    image: docker.io/valkey/valkey:9-alpine
+    restart: unless-stopped
+    volumes:
+      - valkey-data:/data
+
+volumes:
+  searxng-cache:
+  valkey-data:
