@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "db:migrate": "npx tsx src/lib/db/migrate-runner.ts"
   },
   "dependencies": {
     "@ai-sdk/deepseek": "^2.0.39",
@@ -14,7 +15,9 @@
     "@ai-sdk/react": "^3.0.210",
     "ai": "^6.0.208",
     "cheerio": "^1.2.0",
+    "dotenv": "^17.4.2",
     "next": "16.2.9",
+    "postgres": "^3.4.9",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "rehype-sanitize": "^6.0.0",
@@ -34,6 +37,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.2.9",
     "tailwindcss": "^4",
+    "tsx": "^4.22.4",
     "typescript": "^5"
   }
 }

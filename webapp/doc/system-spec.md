@@ -31,6 +31,7 @@ The system exists to support the product’s visible experience and its hidden k
 
 ### External
 - ReWeb ingestion backend service (handles web URL fetching, cleaning, LLM extraction, BGE embedding, and saving to the database under the `reweb` schema)
+- KIIS Embedding Service (standalone Python FastAPI service for generating BGE embeddings used by the chat RAG system; runs on `localhost:8001`)
 - Market and public web sources
 - Company IR pages
 - Public filings and reports
@@ -83,6 +84,8 @@ The system exists to support the product’s visible experience and its hidden k
 ---
 
 ## 5) Data Model Direction
+
+### Public Schema (planned)
 The system should support these core objects in the `public` schema:
 - User
 - Portfolio
@@ -102,7 +105,17 @@ The system should support these core objects in the `public` schema:
 - WatchItem
 - Alert
 
-Web document details are read from the `reweb.web_documents` and `reweb.web_document_embeddings` tables, which share the same database instance.
+### Kiis Schema (chat persistence, implemented)
+Chat conversations and their metadata are stored in the `kiis` schema, sharing the same database instance:
+
+- **`kiis.chats`** — Chat sessions with `user_id`, `title`, soft-delete via `deleted_at`, `metadata` JSONB.
+- **`kiis.messages`** — Individual messages within a chat (`chat_id` FK, `role`, `content`, `metadata`).
+- **`kiis.tool_calls`** — Tool execution records linked to messages (`message_id` FK, `tool_name`, `arguments` JSONB, `result`).
+- **`kiis.message_embeddings`** — BGE embedding vectors for messages (`message_id` FK, `model`, `embedding vector(768)`). Used for semantic retrieval in the hybrid context manager.
+- **`kiis.chat_summaries`** — Cached LLM-generated summaries of long conversations (`chat_id` FK, `summary` text). Avoids recomputation on repeated context building.
+
+### ReWeb Schema (read-only from webapp)
+Web document details are read from the `reweb.web_documents` and `reweb.web_document_embeddings` tables, managed externally by the ReWeb service.
 
 ---
 
@@ -198,32 +211,85 @@ Subtasks or subagents can be used, but they must have narrow roles and bounded c
 
 ## 10) Chat Architecture
 
-The chat system is built on the Vercel AI SDK, which handles streaming, multi-turn tool loops, and client-side state management.
+The chat system is built on the Vercel AI SDK (v6), PostgreSQL persistence, URL-based routing, and a hybrid context management system with optional embedding-based RAG.
 
 ### 10.1 Layers
 
-The architecture is divided into four layers:
+The architecture is divided into five layers:
 
 - **Provider Registry** (`lib/llm/providers.ts`): central registry for LLM providers (DeepSeek, Qwen, NVIDIA). Each provider is configured via environment variables and returns a `LanguageModel` instance via `getModel()`.
-- **Tools** (`lib/llm/tools/`): tool definitions using the AI SDK `tool()` helper with Zod input schemas. Currently provides `reweb` (web-fetch via the ReWeb service) and `webSearch` (web search via a local SearXNG instance). Adding a new tool requires creating a definition in `lib/llm/tools/` and passing it to `streamText({tools})` in the route.
-- **Route** (`app/api/chat/route.ts`): thin endpoint using `streamText()` with multi-step enabled (`stopWhen: stepCountIs(5)`). Delegates model selection to `getModel()`, tool execution to the SDK, and returns a streaming response via `toUIMessageStreamResponse()`.
-- **UI** (`app/page.tsx`): client component using `useChat` from `@ai-sdk/react` with `DefaultChatTransport`. Renders text parts through `processMd` (remark/rehype markdown pipeline).
 
-### 10.2 Streaming Protocol
+- **Tools** (`lib/llm/tools/`): tool definitions using the AI SDK `tool()` helper with Zod input schemas. Currently provides `reweb` (web-fetch via the ReWeb service) and `webSearch` (web search via a local SearXNG instance). Adding a new tool requires creating a definition in `lib/llm/tools/` and passing it to `streamText({tools})` in the route.
+
+- **Chat API Route** (`app/api/chat/route.ts`): endpoint using `streamText()` with multi-step enabled (`stopWhen: stepCountIs(160)`). Persists user messages before LLM call and assistant responses on `onFinish`. Integrates the hybrid context manager for long conversations and auto-generates chat titles on the first message.
+
+- **CRUD API Routes** (`app/api/chats/`, `app/api/messages/`, `app/api/tool-calls/`): RESTful endpoints for chat, message, and tool-call persistence using `postgres.js`. Support cursor-based pagination for listing.
+
+- **UI** (`app/chats/[id]/page.tsx`, `app/page.tsx`, `components/chat/`):
+  - `/chats/[id]` renders a specific chat with history loaded from the API.
+  - `/` shows a placeholder when no chat is selected.
+  - `ChatSidebar` (in root layout) provides navigation via `useRouter`.
+  - `ChatInterface` uses `useChat` with `DefaultChatTransport` and loads historical messages via `setMessages()` on mount.
+
+### 10.2 Persistence
+
+All chat data is stored in the `kiis` PostgreSQL schema (shared database with ReWeb):
+
+```
+kiis.chats          → Chat sessions (user_id, title, soft-delete)
+kiis.messages       → Messages per chat (role, content, metadata)
+kiis.tool_calls     → Tool executions per message
+kiis.message_embeddings  → BGE embedding vectors for RAG
+kiis.chat_summaries → Cached LLM summaries for long conversations
+```
+
+The database client is `postgres.js` (`lib/db/index.ts`), initialized as a singleton with connection pooling.
+
+Schema creation is managed via `npm run db:migrate` (`lib/db/migrate-runner.ts`), which runs `lib/db/migrate.ts`.
+
+### 10.3 Streaming Protocol
 
 The route uses `streamText()` from the AI SDK, which manages the entire streaming lifecycle. The response is returned via `result.toUIMessageStreamResponse()`, producing a standard `Response` that the AI SDK client (`useChat`) consumes natively. No manual SSE encoding is required.
 
-### 10.3 Multi-Turn Loop
+### 10.4 Multi-Turn Loop
 
-The AI SDK's `streamText()` with `tools` and `stopWhen: stepCountIs(5)` manages the multi-turn loop automatically. When the model returns tool calls, the SDK executes each tool, feeds the results back as a new step, and continues. The loop terminates when the model responds without tool calls or the step count limit is reached.
+The AI SDK's `streamText()` with `tools` and `stopWhen: stepCountIs(160)` manages the multi-turn loop automatically. When the model returns tool calls, the SDK executes each tool, feeds the results back as a new step, and continues. The loop terminates when the model responds without tool calls or the step count limit is reached.
 
-### 10.4 Provider Configuration
+### 10.5 Provider Configuration
 
 Providers are configured via environment variables and registered in `lib/llm/providers.ts`. The default provider is selected via `DEFAULT_LLM_PROVIDER` (defaults to `"deepseek"`). Each provider supports its own set of env vars:
 
 - **DeepSeek**: `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` (default: `deepseek-v4-flash`)
 - **Qwen**: `QWEN_API_KEY`, `QWEN_API_BASE_URL`, `QWEN_MODEL` (default: `qwen-max`)
 - **NVIDIA**: `NVIDIA_API_KEY`, `NVIDIA_API_BASE_URL`, `NVIDIA_MODEL` (default: `meta/llama-3.1-8b-instruct`)
+
+### 10.6 URL Routing
+
+Chat navigation uses Next.js App Router with two routes:
+
+- `/` — Landing page, shows placeholder "Select or create a conversation".
+- `/chats/[id]` — Loads a specific chat by UUID, fetches message history from the API.
+
+The `ChatSidebar` uses `useRouter().push()` and `useParams()` for navigation. Creating or selecting a chat navigates to `/chats/[id]`, making the chat ID part of the URL and enabling direct links and browser navigation.
+
+### 10.7 History Loading
+
+When navigating to `/chats/[id]`, `ChatInterface` fetches messages from `/api/messages?chatId=...` on mount and populates the `useChat` hook via `setMessages()`. DB messages are converted to the AI SDK's `UIMessage` format with `role: "tool"` mapped to `"system"`.
+
+### 10.8 Hybrid Context Manager (RAG + Summarization)
+
+For long conversations exceeding the context budget (~64k tokens), the system uses a hybrid approach implemented in `lib/chat/context-manager.ts`:
+
+1. **Recent Window**: The last 10 messages are always kept in full context.
+2. **Summarization**: Older messages are summarized via the Qwen LLM (`getOrCreateSummary`). Summaries are cached in `kiis.chat_summaries` to avoid recomputation.
+3. **Semantic Retrieval**: The current user query is embedded via the KIIS Embedding Service, then compared (cosine similarity > 0.5) against stored `message_embeddings` to retrieve the top 5 most relevant historical messages.
+4. **Hybrid Assembly**: The final context sent to the LLM is a combination of: system message with the summary → relevant historical snippets → most recent messages.
+
+The embedding server is optional — all calls are wrapped in try/catch. If unavailable, the system falls back to just recent messages + summary.
+
+### 10.9 Auto Title Generation
+
+On the first user message of a chat (when `kiis.chats.title` is null), the `onFinish` callback in `/api/chat/route.ts` calls `generateText` to produce a concise title (max 6 words) and persists it directly in `kiis.chats`.
 
 ---
 
@@ -312,3 +378,4 @@ Important/core claims should ideally include:
 - and recency.
 
 If a result is weak or ambiguous, the system should say so.
+

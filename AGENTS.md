@@ -14,7 +14,7 @@ KIIS is a personal investment intelligence system focused on helping investors:
 
 ## Documentation
 
-Project documentation is located in the `/webapp/doc/` directory.
+Project documentation is organized per service:
 
 * `/webapp/doc/`
 
@@ -26,6 +26,12 @@ Project documentation is located in the `/webapp/doc/` directory.
   * ReWeb specific specifications and guides.
   * Contains `prod-spec.md` (purpose, deduplication), `system-spec.md` (database tables, pipeline flow), and `walkthrough.md` (operational run guide, API typescript client examples, deploy).
   * The ReWeb service is built with **FastAPI**, therefore its API schema can be explored via the standard OpenAPI endpoint at **`[reweb-url]/openapi.json`**, which exposes all available routes, schemas, and request/response types.
+
+* `/embedding/doc/`
+
+  * KIIS Embedding Service specifications and guides.
+  * Contains `prod-spec.md` (purpose, consumers), `system-spec.md` (API, configuration), and `walkthrough.md` (setup, run, verify).
+  * Local BGE embedding service used by the webapp chat RAG system.
 
 Before making significant architectural, product, or domain decisions, consult these documents.
 
