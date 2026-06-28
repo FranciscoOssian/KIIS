@@ -13,7 +13,7 @@ import { generateEmbedding } from "@/lib/embedding/client";
 const EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5";
 
 export async function POST(req: NextRequest) {
-  const { messages, chat_id } = await req.json();
+  const { messages, chat_id, provider, model } = await req.json();
 
   const lastUserMessage = messages[messages.length - 1];
   const queryText =
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
   const autoTitle = !existingTitle && !!chat_id;
 
   const result = streamText({
-    model: getModel(),
+    model: await getModel(provider, model),
     messages: await convertToModelMessages(contextMessages),
     tools: { reweb: rewebTool, webSearch: searchTool },
     stopWhen: stepCountIs(160),
@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
         if (autoTitle) {
           try {
             const { text: title } = await generateText({
-              model: getModel(),
+              model: await getModel(provider, model),
               prompt: `Generate a concise title (max 6 words) for this conversation:\n\n${queryText}\n\nTitle:`,
             });
 

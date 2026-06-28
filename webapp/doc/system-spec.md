@@ -217,7 +217,7 @@ The chat system is built on the Vercel AI SDK (v6), PostgreSQL persistence, URL-
 
 The architecture is divided into five layers:
 
-- **Provider Registry** (`lib/llm/providers.ts`): central registry for LLM providers (DeepSeek, Qwen, NVIDIA). Each provider is configured via environment variables and returns a `LanguageModel` instance via `getModel()`.
+- **Provider Registry** (`lib/llm/providers.ts`): provider-agnostic registry that supports 13 native SDK providers (`@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`, `@ai-sdk/mistral`, `@ai-sdk/cohere`, `@ai-sdk/xai`, `@ai-sdk/deepseek`, `@ai-sdk/groq`, `@ai-sdk/togetherai`, `@ai-sdk/fireworks`, `@ai-sdk/deepinfra`, `@ai-sdk/cerebras`, `@ai-sdk/perplexity`) plus any OpenAI-compatible provider as fallback. Provider configs are loaded from `configs.json` (id, label, apiKey, baseUrl, compatibility, models). API keys are stored directly in `configs.json` (not `.env`). `getModel(providerId?, modelId?)` returns a `LanguageModel` instance, reading the requested provider's config and resolving its SDK path via the `compatibility` field.
 
 - **Tools** (`lib/llm/tools/`): tool definitions using the AI SDK `tool()` helper with Zod input schemas. Currently provides `reweb` (web-fetch via the ReWeb service) and `webSearch` (web search via a local SearXNG instance). Adding a new tool requires creating a definition in `lib/llm/tools/` and passing it to `streamText({tools})` in the route.
 
@@ -257,11 +257,47 @@ The AI SDK's `streamText()` with `tools` and `stopWhen: stepCountIs(160)` manage
 
 ### 10.5 Provider Configuration
 
-Providers are configured via environment variables and registered in `lib/llm/providers.ts`. The default provider is selected via `DEFAULT_LLM_PROVIDER` (defaults to `"deepseek"`). Each provider supports its own set of env vars:
+Providers are configured via `configs.json` (not tracked by git, `configs.example.json` serves as a template). The file is read-only at runtime by the server to seed the UI; user modifications made through the Settings panel are persisted in `localStorage` only.
 
-- **DeepSeek**: `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` (default: `deepseek-v4-flash`)
-- **Qwen**: `QWEN_API_KEY`, `QWEN_API_BASE_URL`, `QWEN_MODEL` (default: `qwen-max`)
-- **NVIDIA**: `NVIDIA_API_KEY`, `NVIDIA_API_BASE_URL`, `NVIDIA_MODEL` (default: `meta/llama-3.1-8b-instruct`)
+Each provider entry in `configs.json`:
+
+```json
+{
+  "id": "deepseek",
+  "label": "DeepSeek",
+  "apiKey": "sk-...",
+  "baseUrl": "https://api.deepseek.com",
+  "compatibility": "deepseek",
+  "models": ["deepseek-chat", "deepseek-v4-flash"],
+  "favoriteModels": ["deepseek-v4-flash"],
+  "showOnlyFavoriteModels": false
+}
+```
+
+- **apiKey**: stored directly in configs.json (`.gitignore` prevents commits). Can also use `.env` references for CI/deployment.
+- **compatibility**: maps to the native SDK factory (`openai`, `anthropic`, `google`, `deepseek`, `groq`, `mistral`) or falls back to `createOpenAICompatible` for generic OpenAI-compatible endpoints.
+- **models**: the full list of models known for this provider (fetched remotely or manually entered).
+- **favoriteModels**: subset shown in the chat dropdown when `showOnlyFavoriteModels` is enabled.
+- **showOnlyFavoriteModels**: if true, only `favoriteModels` appear in the model selector.
+
+The default provider and model are specified at the top level:
+
+```json
+{
+  "defaultProvider": "deepseek",
+  "defaultModel": "deepseek-v4-flash"
+}
+```
+
+These defaults are overwritten by the user's last selection (cached in `localStorage.kiis_selected_model`). No separate summarization model is used — the same `getModel()` default is used for all LLM calls.
+
+### 10.5.1 Config API and UI
+
+- **GET `/api/config`** — reads `configs.json` from disk, returns providers with supported status (hasApiKey, isNative, supported, warning). Used by the frontend on page load.
+- **GET `/api/config/models?provider=id`** — fetches available models from the provider's `${baseUrl}/models` endpoint (authenticated with the provider's API key). Returns the merged list of remote + favorites.
+- **`ConfigContext`** (`contexts/ConfigContext.tsx`) — React context that fetches `/api/config` on mount, merges `localStorage.kiis_provider_overrides` over the server config, and provides `providers`, `selected`, `saveConfig`, and `setSelected` to the component tree.
+- **`SettingsPanel`** (`components/settings/SettingsPanel.tsx`) — full provider CRUD UI: add/remove providers, edit id/label/baseUrl/compatibility, manage model lists with star/favorite toggles, fetch remote models. Saves overrides to `localStorage.kiis_provider_overrides`.
+- **`ChatInterface`** (`components/chat/ChatInterface.tsx`) — model selector dropdown with accordion per provider, search input, scrollable list, auto-hide when only one model. Honors `showOnlyFavoriteModels` + `favoriteModels` to filter the displayed model list.
 
 ### 10.6 URL Routing
 
@@ -281,7 +317,7 @@ When navigating to `/chats/[id]`, `ChatInterface` fetches messages from `/api/me
 For long conversations exceeding the context budget (~64k tokens), the system uses a hybrid approach implemented in `lib/chat/context-manager.ts`:
 
 1. **Recent Window**: The last 10 messages are always kept in full context.
-2. **Summarization**: Older messages are summarized via the Qwen LLM (`getOrCreateSummary`). Summaries are cached in `kiis.chat_summaries` to avoid recomputation.
+2. **Summarization**: Older messages are summarized via the default LLM (`getOrCreateSummary`). Summaries are cached in `kiis.chat_summaries` to avoid recomputation.
 3. **Semantic Retrieval**: The current user query is embedded via the KIIS Embedding Service, then compared (cosine similarity > 0.5) against stored `message_embeddings` to retrieve the top 5 most relevant historical messages.
 4. **Hybrid Assembly**: The final context sent to the LLM is a combination of: system message with the summary → relevant historical snippets → most recent messages.
 

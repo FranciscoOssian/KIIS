@@ -5,7 +5,6 @@ import { generateEmbedding } from "@/lib/embedding/client";
 
 const RECENT_MESSAGE_COUNT = 10;
 const MAX_CONTEXT_TOKENS = 64000;
-const SUMMARY_MODEL = "qwen";
 
 function estimateTokens(text: string): number {
   return Math.ceil(text.length / 3);
@@ -43,7 +42,7 @@ export async function getOrCreateSummary(
 
   if (estimateTokens(textToSummarize) > MAX_CONTEXT_TOKENS / 2) {
     const { text: summary } = await generateText({
-      model: getModel(SUMMARY_MODEL),
+      model: await getModel(),
       prompt: `Summarize the following conversation concisely, capturing key topics, questions, and findings:\n\n${textToSummarize}\n\nSummary:`,
     });
 

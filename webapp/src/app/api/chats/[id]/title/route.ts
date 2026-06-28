@@ -34,7 +34,7 @@ export async function POST(
   }
 
   const { text: title } = await generateText({
-    model: getModel(),
+    model: await getModel(),
     prompt: `Generate a concise title (max 6 words) for this conversation:\n\n${conversationText}\n\nTitle:`,
   });
 

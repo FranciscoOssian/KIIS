@@ -1,0 +1,52 @@
+{
+  "defaultProvider": "deepseek",
+  "defaultModel": "deepseek-v4-flash",
+  "providers": [
+    {
+      "id": "deepseek",
+      "label": "DeepSeek",
+      "apiKey": "....",
+      "baseUrl": "https://api.deepseek.com",
+      "compatibility": "deepseek",
+      "models": [
+        "deepseek-v4-flash",
+        "deepseek-chat",
+        "deepseek-reasoner",
+        "deepseek-v4-pro"
+      ],
+      "favoriteModels": [
+        "deepseek-v4-flash",
+        "deepseek-v4-pro"
+      ],
+      "showOnlyFavoriteModels": true
+    },
+    {
+      "id": "alibaba",
+      "label": "Alibaba",
+      "apiKey": "...",
+      "baseUrl": "https://ws-jsrne3l7rsxdm6i7.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+      "compatibility": "openai",
+      "models": [
+        "ccai-pro",
+        "tongyi-tingwu-slp",
+        "qwen-image-edit-plus",
+        "qwen-image-edit-plus-2025-10-30",
+        "qwen3-asr-flash-realtime-2025-10-27",
+        "qwen3-asr-flash-realtime",
+        "qwen3-vl-flash",
+        "text-embedding-v4",
+        "qwen-image-edit",
+        "qwen3-vl-flash-2025-10-15",
+        "qwen3-tts-flash",
+        "qwen3-tts-flash-2025-09-18",
+        "qwen3-tts-flash-realtime-2025-09-18",
+        "qwen3-tts-flash-realtime",
+        "qwen3-omni-flash-realtime"
+      ],
+      "favoriteModels": [
+        "glm-5.1"
+      ],
+      "showOnlyFavoriteModels": true
+    }
+  ]
+}

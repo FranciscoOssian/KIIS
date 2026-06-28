@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { ChatProvider } from "@/contexts/ChatContext";
+import { ConfigProvider } from "@/contexts/ConfigContext";
 import ChatSidebar from "@/components/chat/ChatSidebar";
 
 const geistSans = Geist({
@@ -31,10 +32,12 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col">
         <ChatProvider>
-          <div className="flex h-screen overflow-hidden">
-            <ChatSidebar />
-            <main className="flex-1 min-w-0 flex flex-col overflow-hidden">{children}</main>
-          </div>
+          <ConfigProvider>
+            <div className="flex h-screen overflow-hidden">
+              <ChatSidebar />
+              <main className="flex-1 min-w-0 flex flex-col overflow-hidden">{children}</main>
+            </div>
+          </ConfigProvider>
         </ChatProvider>
       </body>
     </html>
