@@ -15,7 +15,10 @@ const EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5";
 export async function POST(req: NextRequest) {
   const { messages, chat_id, provider, model } = await req.json();
 
-  const lastUserMessage = messages[messages.length - 1];
+  // Ensure messages is always an array
+  const safeMessages = Array.isArray(messages) ? messages : [];
+
+  const lastUserMessage = safeMessages[safeMessages.length - 1];
   const queryText =
     lastUserMessage?.parts?.find((p: { type: string }) => p.type === "text")
       ?.text || "";
@@ -27,12 +30,28 @@ export async function POST(req: NextRequest) {
     `;
   }
 
-  let contextMessages = messages;
+  let contextMessages = safeMessages;
 
   if (chat_id && queryText) {
     const hybrid = await buildHybridContext(chat_id, queryText);
 
-    if (hybrid.messages.length > 0) {
+    if (hybrid.messages && hybrid.messages.length > 0) {
+      // Use the hybrid context messages instead of original messages
+      contextMessages = [
+        ...hybrid.messages
+          .filter((m) => m.role === "system")
+          .map((m) => ({ role: "system" as const, content: m.content })),
+        ...hybrid.messages.filter((m) => m.role !== "system"),
+      ];
+    }
+  }
+
+  let contextMessages = messages || [];
+
+  if (chat_id && queryText) {
+    const hybrid = await buildHybridContext(chat_id, queryText);
+
+    if (hybrid.messages && hybrid.messages.length > 0) {
       // Use the hybrid context messages instead of original messages
       contextMessages = [
         ...hybrid.messages

@@ -108,7 +108,7 @@ export async function buildHybridContext(
   chatId: string,
   queryMessage: string
 ): Promise<{
-  messages: Array<{ role: string; content: string }>;
+  messages: Array<{ role: string; content: string }> | null;
   summary: string | null;
   relevantMessages: Message[];
 }> {
@@ -130,6 +130,54 @@ export async function buildHybridContext(
   if (olderMessages.length > 0) {
     summary = await getOrCreateSummary(chatId, allMessages);
   }
+
+  // Only search for relevant history if we have older messages to search through
+  if (olderIds.length > 0 && queryMessage.trim().length > 0) {
+    relevantMessages = await findRelevantHistory(
+      queryMessage,
+      chatId,
+      olderIds
+    );
+  }
+
+  // Calculate if we need to apply hybrid approach due to token limits
+  const totalTokens = allMessages.reduce(
+    (sum, m) => sum + estimateTokens(m.content || ""),
+    0
+  );
+
+  if (totalTokens <= MAX_CONTEXT_TOKENS) {
+    // If total tokens are within limit, return all messages in hybrid format
+    return {
+      messages: allMessages.map((m) => ({
+        role: m.role,
+        content: m.content || "",
+      })),
+      summary: summary,
+      relevantMessages: relevantMessages,
+    };
+  }
+
+  // Build hybrid context for large conversations
+  const contextMessages: Array<{ role: string; content: string }> = [];
+
+  if (summary) {
+    contextMessages.push({
+      role: "system",
+      content: `Previous conversation summary: ${summary}`,
+    });
+  }
+
+  for (const msg of relevantMessages) {
+    contextMessages.push({ role: msg.role, content: msg.content || "" });
+  }
+
+  for (const msg of recentMessages) {
+    contextMessages.push({ role: msg.role, content: msg.content || "" });
+  }
+
+  return { messages: contextMessages, summary, relevantMessages };
+}
 
   // Only search for relevant history if we have older messages to search through
   if (olderIds.length > 0 && queryMessage.trim().length > 0) {
