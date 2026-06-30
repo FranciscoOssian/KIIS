@@ -33,14 +33,16 @@ export async function getOrCreateSummary(
 
   if (existing.length > 0) return existing[0].summary;
 
+  // Only summarize if we have more messages than the recent window
   if (messages.length <= RECENT_MESSAGE_COUNT) return null;
 
-  const textToSummarize = messages
-    .slice(0, -RECENT_MESSAGE_COUNT)
+  const olderMessages = messages.slice(0, -RECENT_MESSAGE_COUNT);
+  const textToSummarize = olderMessages
     .map((m) => `${m.role}: ${m.content}`)
     .join("\n");
 
-  if (estimateTokens(textToSummarize) > MAX_CONTEXT_TOKENS / 2) {
+  // Only summarize if the older messages are substantial enough to warrant it
+  if (textToSummarize.trim().length > 0) {
     const { text: summary } = await generateText({
       model: await getModel(),
       prompt: `Summarize the following conversation concisely, capturing key topics, questions, and findings:\n\n${textToSummarize}\n\nSummary:`,
@@ -116,34 +118,47 @@ export async function buildHybridContext(
     ORDER BY timestamp ASC
   `;
 
+  // Always attempt to build a hybrid context, but optimize based on size
+  const recentMessages = allMessages.slice(-RECENT_MESSAGE_COUNT);
+  const olderMessages = allMessages.slice(0, -RECENT_MESSAGE_COUNT);
+  const olderIds = olderMessages.map((m) => m.id);
+
+  let summary: string | null = null;
+  let relevantMessages: Message[] = [];
+
+  // Only get/create summary if we have older messages to summarize
+  if (olderMessages.length > 0) {
+    summary = await getOrCreateSummary(chatId, allMessages);
+  }
+
+  // Only search for relevant history if we have older messages to search through
+  if (olderIds.length > 0 && queryMessage.trim().length > 0) {
+    relevantMessages = await findRelevantHistory(
+      queryMessage,
+      chatId,
+      olderIds
+    );
+  }
+
+  // Calculate if we need to apply hybrid approach due to token limits
   const totalTokens = allMessages.reduce(
     (sum, m) => sum + estimateTokens(m.content || ""),
     0
   );
 
   if (totalTokens <= MAX_CONTEXT_TOKENS) {
+    // If total tokens are within limit, return all messages in hybrid format
     return {
       messages: allMessages.map((m) => ({
         role: m.role,
         content: m.content || "",
       })),
-      summary: null,
-      relevantMessages: [],
+      summary: summary,
+      relevantMessages: relevantMessages,
     };
   }
 
-  const recentMessages = allMessages.slice(-RECENT_MESSAGE_COUNT);
-  const olderMessages = allMessages.slice(0, -RECENT_MESSAGE_COUNT);
-  const olderIds = olderMessages.map((m) => m.id);
-
-  const summary = await getOrCreateSummary(chatId, allMessages);
-
-  const relevantMessages = await findRelevantHistory(
-    queryMessage,
-    chatId,
-    olderIds
-  );
-
+  // Build hybrid context for large conversations
   const contextMessages: Array<{ role: string; content: string }> = [];
 
   if (summary) {

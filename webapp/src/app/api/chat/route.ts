@@ -33,14 +33,12 @@ export async function POST(req: NextRequest) {
     const hybrid = await buildHybridContext(chat_id, queryText);
 
     if (hybrid.messages.length > 0) {
-      const recentCount = Math.min(messages.length, 10);
-      const recentModelMessages = messages.slice(-recentCount);
-
+      // Use the hybrid context messages instead of original messages
       contextMessages = [
         ...hybrid.messages
           .filter((m) => m.role === "system")
           .map((m) => ({ role: "system" as const, content: m.content })),
-        ...recentModelMessages,
+        ...hybrid.messages.filter((m) => m.role !== "system"),
       ];
     }
   }
