@@ -287,6 +287,14 @@ The product should be able to expose, at minimum:
 
 - **Chat**
   - question answering, exploration, comparison, and analysis on demand.
+  - **Context window indicator**: circular progress ring showing how much of the model's context window is consumed, with token counts and cost breakdown (input, output, reasoning, cache) displayed on hover. Only visible when the provider has model metadata and the conversation has token usage data.
+  - **Reasoning display**: collapsible "Thinking" section that auto-opens while the model reasons and auto-collapses after completion, showing duration ("Thought for X seconds"). Supports rich markdown rendering including code, math, and diagrams.
+  - **Tool call visualization**: inline render of tool invocations with status indicators (streaming, completed, error, denied, approval-pending). JSON inputs/outputs are syntax-highlighted. Multi-step tool calls are separated by step dividers.
+  - **Message branching**: ability to navigate between alternate AI responses for the same prompt (previous/next with "1 of N" indicator).
+  - **File attachments**: attach files to messages via file picker, drag-and-drop, or clipboard image paste. Supports validation (max files, max size, MIME types) and multiple display modes (grid, inline, list).
+  - **Screenshot capture**: capture screen content via browser screen sharing and attach as a PNG file to the prompt.
+  - **Conversation export**: download the full conversation as a Markdown file.
+  - **Suggested prompts**: predefined starter questions shown when a conversation is empty to help users get started.
 
 ## 19) Public Product vs Internal Asset
 If KIIS becomes public, the marketed message should remain simple.

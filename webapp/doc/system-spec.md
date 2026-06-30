@@ -251,6 +251,22 @@ Schema creation is managed via `npm run db:migrate` (`lib/db/migrate-runner.ts`)
 
 The route uses `streamText()` from the AI SDK, which manages the entire streaming lifecycle. The response is returned via `result.toUIMessageStreamResponse()`, producing a standard `Response` that the AI SDK client (`useChat`) consumes natively. No manual SSE encoding is required.
 
+#### 10.3.1 Token Usage Metadata
+
+The stream response carries `messageMetadata` that attaches LLM token usage data to the final assistant message. When the stream finishes (`part.type === "finish"`), `part.totalUsage` (inputTokens, outputTokens, totalTokens) is sent as metadata to the client:
+
+```ts
+return result.toUIMessageStreamResponse({
+  messageMetadata: ({ part }) => {
+    if (part.type === "finish") {
+      return { usage: part.totalUsage };
+    }
+  },
+});
+```
+
+The client reads this via `messages.at(-1)?.metadata?.usage` to power token tracking UI. The `MessageMetadata` type is defined locally in `ChatInterface` as `{ usage?: { inputTokens, outputTokens, totalTokens } }` and is passed as a generic to `useChat<UIMessage<MessageMetadata, UIDataTypes, UITools>>`.
+
 ### 10.4 Multi-Turn Loop
 
 The AI SDK's `streamText()` with `tools` and `stopWhen: stepCountIs(160)` manages the multi-turn loop automatically. When the model returns tool calls, the SDK executes each tool, feeds the results back as a new step, and continues. The loop terminates when the model responds without tool calls or the step count limit is reached.
@@ -270,7 +286,15 @@ Each provider entry in `configs.json`:
   "compatibility": "deepseek",
   "models": ["deepseek-chat", "deepseek-v4-flash"],
   "favoriteModels": ["deepseek-v4-flash"],
-  "showOnlyFavoriteModels": false
+  "showOnlyFavoriteModels": false,
+  "modelMetadata": {
+    "deepseek-v4-flash": {
+      "maxTokens": 8192,
+      "contextWindow": 128000,
+      "inputCostPerToken": 0.00000015,
+      "outputCostPerToken": 0.00000060
+    }
+  }
 }
 ```
 
@@ -279,6 +303,17 @@ Each provider entry in `configs.json`:
 - **models**: the full list of models known for this provider (fetched remotely or manually entered).
 - **favoriteModels**: subset shown in the chat dropdown when `showOnlyFavoriteModels` is enabled.
 - **showOnlyFavoriteModels**: if true, only `favoriteModels` appear in the model selector.
+- **modelMetadata** *(optional)*: per-model metadata record keyed by model ID. Each entry contains:
+  - `maxTokens`: maximum output tokens the model can generate.
+  - `contextWindow`: total context window size (input + output tokens).
+  - `inputCostPerToken`: cost per input token in USD (optional).
+  - `outputCostPerToken`: cost per output token in USD (optional).
+
+This metadata is consumed by the Config API, the `ConfigContext`, and the Context Window UI (section 10.11) for token budgeting and cost display.
+
+#### 10.5.0.1 Ollama Special Case
+
+The provider with id `"ollama"` is special-cased: it is allowed to operate **without an API key**. Both `providers.ts` and the config API route suppress the "missing API key" warning for Ollama, since it runs locally and does not require authentication.
 
 The default provider and model are specified at the top level:
 
@@ -293,7 +328,7 @@ These defaults are overwritten by the user's last selection (cached in `localSto
 
 ### 10.5.1 Config API and UI
 
-- **GET `/api/config`** — reads `configs.json` from disk, returns providers with supported status (hasApiKey, isNative, supported, warning). Used by the frontend on page load.
+- **GET `/api/config`** — reads `configs.json` from disk, returns providers with supported status (hasApiKey, isNative, supported, warning) plus the full `modelMetadata` from each provider config. Used by the frontend on page load.
 - **GET `/api/config/models?provider=id`** — fetches available models from the provider's `${baseUrl}/models` endpoint (authenticated with the provider's API key). Returns the merged list of remote + favorites.
 - **`ConfigContext`** (`contexts/ConfigContext.tsx`) — React context that fetches `/api/config` on mount, merges `localStorage.kiis_provider_overrides` over the server config, and provides `providers`, `selected`, `saveConfig`, and `setSelected` to the component tree.
 - **`SettingsPanel`** (`components/settings/SettingsPanel.tsx`) — full provider CRUD UI: add/remove providers, edit id/label/baseUrl/compatibility, manage model lists with star/favorite toggles, fetch remote models. Saves overrides to `localStorage.kiis_provider_overrides`.
@@ -301,9 +336,10 @@ These defaults are overwritten by the user's last selection (cached in `localSto
 
 ### 10.6 URL Routing
 
-Chat navigation uses Next.js App Router with two routes:
+Chat navigation uses Next.js App Router with three routes:
 
-- `/` — Landing page, shows placeholder "Select or create a conversation".
+- `/` — Landing page, shows placeholder "Select or create a conversation" with starter suggestions ("Show me my portfolio overview", "Search for news about my holdings", "Analyze my investment thesis on AAPL").
+- `/chats/new` — Creates a new chat via `createChat()` and redirects to `/chats/{newId}`. Linked from the landing page's "Start New Conversation" button.
 - `/chats/[id]` — Loads a specific chat by UUID, fetches message history from the API.
 
 The `ChatSidebar` uses `useRouter().push()` and `useParams()` for navigation. Creating or selecting a chat navigates to `/chats/[id]`, making the chat ID part of the URL and enabling direct links and browser navigation.
@@ -326,6 +362,139 @@ The embedding server is optional — all calls are wrapped in try/catch. If unav
 ### 10.9 Auto Title Generation
 
 On the first user message of a chat (when `kiis.chats.title` is null), the `onFinish` callback in `/api/chat/route.ts` calls `generateText` to produce a concise title (max 6 words) and persists it directly in `kiis.chats`.
+
+### 10.10 Chat Rename API
+
+The `PUT /api/chats/{id}` endpoint supports updating both `title` and `metadata` via `COALESCE`-based partial updates (only non-null fields are overwritten). The `ChatContext` exposes a `renameChat(chatId, title)` function that calls this endpoint. Note: the rename function exists in context but is not yet wired to a manual rename UI control in the sidebar.
+
+### 10.11 Context Window / Token Tracking UI
+
+A circular context usage indicator displayed in the chat footer area. The `Context` component (`components/ai-elements/context.tsx`) shows:
+
+- **Percentage**: ratio of `usedTokens` / `maxTokens`, displayed as a circular SVG progress ring with a percentage label.
+- **Token counts**: compact display of used vs max tokens.
+- **Cost breakdown**: hover card with per-token cost details (input, output, reasoning, cache) computed via the `tokenlens` library using the model ID and token usage. Shows total cost in USD in the footer.
+
+The component is conditionally rendered in `ChatInterface` only when both `contextWindow` metadata (from provider config) and `usage.totalTokens` (from the last message's metadata) are available:
+
+```
+providers.find(p => p.id === selected.provider)?.modelMetadata?.[selected.model]?.contextWindow
+messages.at(-1)?.metadata?.usage?.totalTokens
+```
+
+Sub-components: `ContextTrigger` (percentage + icon), `ContextContent`, `ContextContentHeader` (progress bar), `ContextContentBody` (token line items), `ContextContentFooter` (total cost).
+
+### 10.12 Message Rendering
+
+Messages and reasoning sections are rendered via the **Streamdown** library with four plugins:
+
+- **cjk** (`@streamdown/cjk`): Chinese/Japanese/Korean text handling.
+- **code** (`@streamdown/code`): syntax-highlighted code block rendering.
+- **math** (`@streamdown/math`): LaTeX math notation rendering.
+- **mermaid** (`@streamdown/mermaid`): Mermaid diagram rendering.
+
+Both `MessageResponse` (in `message.tsx`) and `ReasoningContent` (in `reasoning.tsx`) use `Streamdown` with these plugins for rich, streaming markdown display.
+
+Additionally, a **unified/remark markdown processing pipeline** (`lib/remark/processMd.ts`) is available for non-streaming markdown: `remarkParse` → `remarkGfm` → `remarkMath` → `remarkRehype` → `rehypeSanitize` → `rehypeStringify`. This provides GFM tables/strikethrough, LaTeX math, and sanitization for static markdown content.
+
+### 10.13 Code Block Rendering
+
+Code blocks are rendered with **Shiki** syntax highlighting (`components/ai-elements/code-block.tsx`). Features include:
+
+- Async highlighting with synchronous fallback (progressive rendering via subscriber pattern).
+- Language selector dropdown.
+- Copy-to-clipboard button.
+- Line numbers toggle.
+- Code block headers/titles/filenames.
+- Highlighter caching per language for performance.
+
+Used inside tool input/output rendering for JSON display (`ToolInput`, `ToolOutput` in `tool.tsx`).
+
+### 10.14 Reasoning Display
+
+AI "thinking" / reasoning parts are rendered in a collapsible section (`components/ai-elements/reasoning.tsx`). Behavior:
+
+- **Auto-open**: the reasoning section opens automatically when the model starts streaming reasoning tokens.
+- **Auto-close**: the section collapses 1 second after streaming ends.
+- **Duration tracking**: seconds are measured from stream start to finish; displayed as "Thought for X seconds" (or "Thinking..." with a shimmer animation during streaming).
+- **Rich content**: reasoning text is rendered via Streamdown with cjk, code, math, and mermaid plugins.
+
+### 10.15 Tool Call Visualization
+
+Tool calls are rendered via the `Tool` component system (`components/ai-elements/tool.tsx`). Seven tool states are visualized with appropriate icons and status badges:
+
+1. `input-streaming` — tool is receiving streaming input arguments.
+2. `input-available` — all input arguments are available.
+3. `output-available` — tool has completed with a result.
+4. `output-error` — tool execution resulted in an error.
+5. `output-denied` — tool execution was denied (e.g., user rejected).
+6. `approval-requested` — tool is awaiting user approval to execute.
+7. `approval-responded` — user has responded to the approval request.
+
+Tool inputs are JSON-formatted via `CodeBlock`; outputs handle both React elements and raw JSON/string data. Multi-step tool calls are separated by step divider UI elements in `ChatInterface`.
+
+### 10.16 Message Branching
+
+The `MessageBranch` component system (`components/ai-elements/message.tsx`) supports alternate-response navigation where users can browse different AI response branches for the same prompt:
+
+- `MessageBranchSelector` — navigation bar with previous/next buttons and "1 of N" indicator.
+- `MessageBranchPrevious` / `MessageBranchNext` — navigation buttons.
+- `MessageBranchPage` — current page display.
+
+Branch state is managed via React context tracking the current branch index, total branches, and navigation callbacks.
+
+### 10.17 File Attachment System
+
+A comprehensive file attachment system across `components/ai-elements/prompt-input.tsx` and `components/ai-elements/attachments.tsx`:
+
+- **Local attachments**: files selected via file picker or drag-and-drop.
+- **Provider-level attachments**: files managed by the AI provider (e.g., uploaded images processed server-side).
+- **Source document attachments**: `SourceDocumentUIPart` referenced sources from tool results (e.g., ReWeb fetched documents).
+- **Drag-and-drop**: both form-level and opt-in global document-level listeners.
+- **Clipboard paste**: image paste support from clipboard.
+- **File validation**: `maxFiles`, `maxFileSize`, and `accept` (MIME type) constraints.
+- **Rendering variants**: grid, inline, and list display modes.
+- **Hover card preview**: attachment preview via hover card.
+- **Blob URL lifecycle**: automatic creation and cleanup of object URLs.
+
+The `PromptInputProvider` lifts attachment state outside of `PromptInput` for external control, allowing the chat interface to manage attachments independently of the input component.
+
+### 10.18 Screenshot Capture
+
+The `PromptInputActionAddScreenshot` component (`components/ai-elements/prompt-input.tsx`) allows users to capture a screenshot via the browser's `getDisplayMedia` API:
+
+1. Requests screen capture via `navigator.mediaDevices.getDisplayMedia()`.
+2. Draws the captured stream onto a canvas element.
+3. Exports as PNG with a timestamped filename.
+4. Adds the PNG as a file attachment to the prompt.
+
+### 10.19 Conversation Export
+
+The `ConversationDownload` component (`components/ai-elements/conversation.tsx`) renders a download button that exports the entire conversation as a Markdown file:
+
+1. Converts all `UIMessage` objects to markdown via `messagesToMarkdown()` (role labels + content).
+2. Creates a `Blob` with markdown MIME type.
+3. Triggers a browser download as `conversation.md`.
+4. Cleans up the object URL after download.
+
+Displayed in `ChatInterface` when `messages.length > 0`.
+
+### 10.20 Suggested Prompts
+
+When a chat has no messages, predefined suggestion buttons are displayed:
+
+- **Chat interface** (`ChatInterface.tsx`): "What companies are in my portfolio?", "Search for recent news about NVDA", "Summarize my investment thesis on Apple".
+- **Landing page** (`app/page.tsx`): "Show me my portfolio overview", "Search for news about my holdings", "Analyze my investment thesis on AAPL".
+
+Rendered as horizontal scrollable pill buttons via `Suggestion` / `Suggestions` components.
+
+### 10.21 Web Search Formatting
+
+The `webSearch` tool formats SearXNG JSON responses into compact markdown via `searxToCompactMarkdown()` (`lib/llm/tools/webSearch.ts`):
+
+- Numbered results with title, URL, and snippet.
+- Snippets clipped to 180 characters max.
+- Portuguese time expression cleanup (e.g., "ha 2 dias" normalized).
 
 ---
 
