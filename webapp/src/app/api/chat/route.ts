@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
   if (chat_id && queryText) {
     const hybrid = await buildHybridContext(chat_id, queryText);
 
-    if (hybrid.messages && hybrid.messages.length > 0) {
+    if (hybrid && hybrid.messages && hybrid.messages.length > 0) {
       // Use the hybrid context messages instead of original messages
       contextMessages = [
         ...hybrid.messages

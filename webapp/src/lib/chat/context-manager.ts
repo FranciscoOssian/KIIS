@@ -108,7 +108,7 @@ export async function buildHybridContext(
   chatId: string,
   queryMessage: string
 ): Promise<{
-  messages: Array<{ role: string; content: string }> | null;
+  messages: Array<{ role: string; content: string }>;
   summary: string | null;
   relevantMessages: Message[];
 }> {
