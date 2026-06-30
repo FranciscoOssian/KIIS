@@ -2,7 +2,7 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import type { UIMessage } from "ai";
+import type { UIDataTypes, UIMessage, UITools } from "ai";
 import { useState, useEffect, useMemo, Fragment } from "react";
 import {
   Conversation,
@@ -57,13 +57,7 @@ import {
   Context,
   ContextTrigger,
   ContextContent,
-  ContextContentHeader,
-  ContextContentBody,
-  ContextInputUsage,
-  ContextOutputUsage,
-  ContextReasoningUsage,
-  ContextCacheUsage,
-  ContextContentFooter,
+  ContextContentHeader
 } from "@/components/ai-elements/context";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { useChatContext } from "@/contexts/ChatContext";
@@ -210,13 +204,21 @@ function MessageParts({
   );
 }
 
+type MessageMetadata = {
+  usage?: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  };
+};
+
 export default function ChatInterface({ chatId }: { chatId: string }) {
   const [input, setInput] = useState("");
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const { refreshChats } = useChatContext();
   const { providers, selected, setSelected, loading } = useConfigContext();
   const [isModelSectionVisible, setModelSectionVisibility] = useState(false);
-
+  
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
@@ -230,7 +232,9 @@ export default function ChatInterface({ chatId }: { chatId: string }) {
     [chatId, selected],
   );
 
-  const { messages, setMessages, sendMessage, status, regenerate } = useChat({
+  const { messages, setMessages, sendMessage, status, regenerate } = useChat<
+    UIMessage<MessageMetadata, UIDataTypes, UITools>
+  >({
     transport,
     id: chatId,
   });
@@ -393,23 +397,21 @@ export default function ChatInterface({ chatId }: { chatId: string }) {
                   </ModelSelectorContent>
                 </ModelSelector>
               )}
-              <Context
-                usedTokens={0}
-                maxTokens={128000}
-                modelId={selected.model}
-              >
-                <ContextTrigger size="icon" variant="ghost" />
-                <ContextContent>
-                  <ContextContentHeader />
-                  <ContextContentBody>
-                    <ContextInputUsage />
-                    <ContextOutputUsage />
-                    <ContextReasoningUsage />
-                    <ContextCacheUsage />
-                  </ContextContentBody>
-                  <ContextContentFooter />
-                </ContextContent>
-              </Context>
+              {
+                providers.find(p => p.id === selected.provider)?.modelMetadata?.[selected.model]?.contextWindow && messages.at(-1)?.metadata?.usage?.totalTokens && (
+                  <Context
+                    usedTokens={messages.at(-1)?.metadata?.usage?.totalTokens ?? 0}
+                    maxTokens={providers.find(p => p.id === selected.provider)?.modelMetadata?.[selected.model]?.contextWindow ?? 256000}
+                    modelId={selected.model}
+                  >
+                    <ContextTrigger size="icon" variant="ghost" />
+                    <ContextContent>
+                      <ContextContentHeader />
+                    </ContextContent>
+                  </Context>
+                )
+              }
+
             </PromptInputTools>
             <PromptInputSubmit
               status={

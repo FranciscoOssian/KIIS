@@ -22,6 +22,12 @@ export type ProviderStatus = {
   isNative: boolean;
   supported: boolean;
   warning?: string;
+  modelMetadata?: Record<string, {
+    maxTokens: number;
+    contextWindow: number;
+    inputCostPerToken?: number;
+    outputCostPerToken?: number;
+  }>;
 };
 
 export type ProviderOverride = {

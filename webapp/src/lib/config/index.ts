@@ -10,6 +10,12 @@ export type ProviderConfig = {
   models: string[];
   favoriteModels: string[];
   showOnlyFavoriteModels: boolean;
+  modelMetadata?: Record<string, {
+    maxTokens: number;
+    contextWindow: number;
+    inputCostPerToken?: number;
+    outputCostPerToken?: number;
+  }>;
 };
 
 export type KIISConfig = {
