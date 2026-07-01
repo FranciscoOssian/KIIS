@@ -2,12 +2,14 @@ import { sql } from "./index";
 
 const SCHEMA_SQL = `
 CREATE SCHEMA IF NOT EXISTS kiis;
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE IF NOT EXISTS kiis.chats (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL,
     title VARCHAR(255),
+    token_count INTEGER DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     deleted_at TIMESTAMP WITH TIME ZONE NULL,
@@ -36,7 +38,7 @@ CREATE TABLE IF NOT EXISTS kiis.message_embeddings (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     message_id UUID NOT NULL REFERENCES kiis.messages(id) ON DELETE CASCADE,
     model VARCHAR(100) NOT NULL,
-    embedding vector(768),
+    embedding vector(384),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 

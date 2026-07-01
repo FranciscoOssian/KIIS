@@ -1,5 +1,5 @@
 const EMBEDDING_URL = process.env.EMBEDDING_URL || "http://localhost:8001";
-const EMBEDDING_TOKEN = process.env.REWEB_API_TOKEN || "";
+const EMBEDDING_TOKEN = process.env.EMBEDDING_API_TOKEN || "";
 
 export async function generateEmbedding(text: string): Promise<number[]> {
   const res = await fetch(`${EMBEDDING_URL}/embed`, {
@@ -16,7 +16,10 @@ export async function generateEmbedding(text: string): Promise<number[]> {
   }
 
   const data = await res.json();
-  return data.embedding as number[];
+  if (!Array.isArray(data.embedding)) {
+    throw new Error('Embedding service returned invalid embedding format');
+  }
+  return data.embedding;
 }
 
 export async function healthCheck(): Promise<boolean> {

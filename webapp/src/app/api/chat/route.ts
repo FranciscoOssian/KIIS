@@ -12,13 +12,27 @@ import { generateEmbedding } from "@/lib/embedding/client";
 
 const EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5";
 
+async function storeEmbedding(messageContent: string, chatId: string, role: string) {
+  if (!messageContent) return;
+  try {
+    const embedding = await generateEmbedding(messageContent);
+    const [row] = await sql<{ id: string }[]>`
+      SELECT id FROM kiis.messages WHERE chat_id = ${chatId} AND role = ${role} ORDER BY timestamp DESC LIMIT 1
+    `;
+    if (!row) return;
+    await sql`
+      INSERT INTO kiis.message_embeddings (message_id, model, embedding)
+      VALUES (${row.id}, ${EMBEDDING_MODEL}, ${'[' + embedding + ']'})
+    `;
+  } catch (e) {
+    console.error('Failed to store embedding,', e);
+  }
+}
+
 export async function POST(req: NextRequest) {
   const { messages, chat_id, provider, model } = await req.json();
 
-  // Ensure messages is always an array
-  const safeMessages = Array.isArray(messages) ? messages : [];
-
-  const lastUserMessage = safeMessages[safeMessages.length - 1];
+  const lastUserMessage = messages[messages.length - 1];
   const queryText =
     lastUserMessage?.parts?.find((p: { type: string }) => p.type === "text")
       ?.text || "";
@@ -28,36 +42,25 @@ export async function POST(req: NextRequest) {
       INSERT INTO kiis.messages (chat_id, role, content, metadata)
       VALUES (${chat_id}, 'user', ${queryText || null}, ${sql.json({ source: "chat" })}::jsonb)
     `;
+
+    // Store embedding for this user message immediately
+    await storeEmbedding(queryText, chat_id, "user");
   }
 
-  let contextMessages = safeMessages;
+  let contextMessages = messages;
 
   if (chat_id && queryText) {
     const hybrid = await buildHybridContext(chat_id, queryText);
 
-    if (hybrid && hybrid.messages && hybrid.messages.length > 0) {
-      // Use the hybrid context messages instead of original messages
+    if (hybrid.messages.length > 0) {
+      const recentCount = Math.min(messages.length, 10);
+      const recentModelMessages = messages.slice(-recentCount);
+
       contextMessages = [
         ...hybrid.messages
           .filter((m) => m.role === "system")
           .map((m) => ({ role: "system" as const, content: m.content })),
-        ...hybrid.messages.filter((m) => m.role !== "system"),
-      ];
-    }
-  }
-
-  let contextMessages = messages || [];
-
-  if (chat_id && queryText) {
-    const hybrid = await buildHybridContext(chat_id, queryText);
-
-    if (hybrid.messages && hybrid.messages.length > 0) {
-      // Use the hybrid context messages instead of original messages
-      contextMessages = [
-        ...hybrid.messages
-          .filter((m) => m.role === "system")
-          .map((m) => ({ role: "system" as const, content: m.content })),
-        ...hybrid.messages.filter((m) => m.role !== "system"),
+        ...recentModelMessages,
       ];
     }
   }
@@ -76,10 +79,14 @@ export async function POST(req: NextRequest) {
     stopWhen: stepCountIs(160),
     onFinish: async (event) => {
       if (chat_id) {
-        await sql`
+        const assistantMessageId = await sql<{ id: string }[]>`
           INSERT INTO kiis.messages (chat_id, role, content, metadata)
           VALUES (${chat_id}, 'assistant', ${event.text}, ${sql.json({ finishReason: event.finishReason })}::jsonb)
+          RETURNING id
         `;
+
+        // Store embedding for assistant message immediately
+        await storeEmbedding(event.text, chat_id, "assistant");
 
         if (autoTitle) {
           try {
@@ -99,19 +106,16 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        if (queryText) {
+        if (event.usage?.totalTokens != null) {
           try {
-            const embedding = await generateEmbedding(queryText);
             await sql`
-              INSERT INTO kiis.message_embeddings (message_id, model, embedding)
-              VALUES (
-                (SELECT id FROM kiis.messages WHERE chat_id = ${chat_id} AND role = 'user' ORDER BY timestamp DESC LIMIT 1),
-                ${EMBEDDING_MODEL},
-                ${sql.json(embedding)}::vector(768)
-              )
+              UPDATE kiis.chats
+              SET token_count = COALESCE(token_count, 0) + ${event.usage.totalTokens},
+                  updated_at = NOW()
+              WHERE id = ${chat_id}
             `;
           } catch {
-            // embedding failure is non-critical
+            // token count update failure is non-critical
           }
         }
 
