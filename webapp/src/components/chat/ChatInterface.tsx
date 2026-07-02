@@ -68,14 +68,7 @@ import {
   MessageSquare,
   ChevronsUpDownIcon,
 } from "lucide-react";
-
-type DbMessage = {
-  id: string;
-  chat_id: string;
-  role: "user" | "assistant" | "system" | "tool";
-  content: string | null;
-  timestamp: string;
-};
+import type { Message as DbMessage } from "@/modules/chats/types";
 
 function toUIMessage(msg: DbMessage) {
   const role = msg.role === "tool" ? "system" : msg.role;
@@ -383,7 +376,7 @@ export default function ChatInterface({ chatId }: { chatId: string }) {
                                 onSelect={(val) => {
                                   const [provider, model] = val.split("::");
                                   setSelected(provider, model);
-                                  setModelSectionVisibility(!!!isModelSectionVisible);
+                                  setModelSectionVisibility(false);
                                 }}
                               >
                                 <ModelSelectorLogo provider={p.id} />

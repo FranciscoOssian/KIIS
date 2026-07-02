@@ -1,13 +1,10 @@
 import { NextResponse } from "next/server";
-import {
-  loadConfig,
-  type ProviderConfig,
-} from "@/lib/config";
+import { loadConfig, type ProviderConfig } from "@/shared/config";
 import {
   isNativeProvider,
   supportedNativeProviderIds,
   supportedCompatibilityValues,
-} from "@/lib/llm/providers";
+} from "@/shared/lib/llm";
 
 export type ProviderStatus = ProviderConfig & {
   hasApiKey: boolean;

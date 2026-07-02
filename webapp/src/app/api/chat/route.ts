@@ -1,14 +1,18 @@
 import { convertToModelMessages, streamText, stepCountIs, generateText } from "ai";
-import { getModel } from "@/lib/llm/providers";
-import { rewebTool } from "@/lib/llm/tools/reweb";
-import { searchTool } from "@/lib/llm/tools/webSearch";
-import { sql, type Chat } from "@/lib/db";
+import { getModel } from "@/shared/lib/llm";
+import { rewebTool, searchTool } from "@/shared/lib/llm/tools";
 import { NextRequest } from "next/server";
 import {
   buildHybridContext,
-  getOrCreateSummary,
-} from "@/lib/chat/context-manager";
-import { generateEmbedding } from "@/lib/embedding/client";
+  createMessage,
+  getChatById,
+  updateChatTitle,
+  updateChatTokenCount,
+} from "@/modules/chats/application";
+import { generateEmbedding } from "@/modules/embeddings/infrastructure";
+import { createEmbedding } from "@/modules/embeddings/repository";
+import { getOrCreateSummary } from "@/modules/summaries/application";
+import { listMessagesByChat, getLastMessageByChatAndRole } from "@/modules/chats/repository";
 
 const EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5";
 
@@ -16,14 +20,15 @@ async function storeEmbedding(messageContent: string, chatId: string, role: stri
   if (!messageContent) return;
   try {
     const embedding = await generateEmbedding(messageContent);
-    const [row] = await sql<{ id: string }[]>`
-      SELECT id FROM kiis.messages WHERE chat_id = ${chatId} AND role = ${role} ORDER BY timestamp DESC LIMIT 1
-    `;
-    if (!row) return;
-    await sql`
-      INSERT INTO kiis.message_embeddings (message_id, model, embedding)
-      VALUES (${row.id}, ${EMBEDDING_MODEL}, ${'[' + embedding + ']'})
-    `;
+    
+    const lastMessage = await getLastMessageByChatAndRole(chatId, role);
+    if (!lastMessage) return;
+    
+    await createEmbedding({
+      message_id: lastMessage.id,
+      model: EMBEDDING_MODEL,
+      embedding,
+    });
   } catch (e) {
     console.error('Failed to store embedding,', e);
   }
@@ -38,12 +43,13 @@ export async function POST(req: NextRequest) {
       ?.text || "";
 
   if (lastUserMessage?.role === "user" && chat_id) {
-    await sql`
-      INSERT INTO kiis.messages (chat_id, role, content, metadata)
-      VALUES (${chat_id}, 'user', ${queryText || null}, ${sql.json({ source: "chat" })}::jsonb)
-    `;
+    await createMessage({
+      chat_id,
+      role: "user",
+      content: queryText || null,
+      metadata: { source: "chat" },
+    });
 
-    // Store embedding for this user message immediately
     await storeEmbedding(queryText, chat_id, "user");
   }
 
@@ -65,12 +71,8 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const [{ title: existingTitle }] = chat_id
-    ? await sql<Pick<Chat, "title">[]>`
-        SELECT title FROM kiis.chats WHERE id = ${chat_id}
-      `
-    : [{ title: null }];
-  const autoTitle = !existingTitle && !!chat_id;
+  const chat = chat_id ? await getChatById(chat_id) : null;
+  const autoTitle = !chat?.title && !!chat_id;
 
   const result = streamText({
     model: await getModel(provider, model),
@@ -79,13 +81,13 @@ export async function POST(req: NextRequest) {
     stopWhen: stepCountIs(160),
     onFinish: async (event) => {
       if (chat_id) {
-        const assistantMessageId = await sql<{ id: string }[]>`
-          INSERT INTO kiis.messages (chat_id, role, content, metadata)
-          VALUES (${chat_id}, 'assistant', ${event.text}, ${sql.json({ finishReason: event.finishReason })}::jsonb)
-          RETURNING id
-        `;
+        const assistantMessage = await createMessage({
+          chat_id,
+          role: "assistant",
+          content: event.text,
+          metadata: { finishReason: event.finishReason },
+        });
 
-        // Store embedding for assistant message immediately
         await storeEmbedding(event.text, chat_id, "assistant");
 
         if (autoTitle) {
@@ -95,12 +97,7 @@ export async function POST(req: NextRequest) {
               prompt: `Generate a concise title (max 6 words) for this conversation:\n\n${queryText}\n\nTitle:`,
             });
 
-            await sql`
-              UPDATE kiis.chats
-              SET title = ${title.replace(/^["']|["']$/g, "").trim()},
-                  updated_at = NOW()
-              WHERE id = ${chat_id}
-            `;
+            await updateChatTitle(chat_id, title.replace(/^["']|["']$/g, "").trim());
           } catch {
             // title generation failure is non-critical
           }
@@ -108,24 +105,15 @@ export async function POST(req: NextRequest) {
 
         if (event.usage?.totalTokens != null) {
           try {
-            await sql`
-              UPDATE kiis.chats
-              SET token_count = COALESCE(token_count, 0) + ${event.usage.totalTokens},
-                  updated_at = NOW()
-              WHERE id = ${chat_id}
-            `;
+            await updateChatTokenCount(chat_id, event.usage.totalTokens);
           } catch {
             // token count update failure is non-critical
           }
         }
 
         try {
-          await getOrCreateSummary(
-            chat_id,
-            await sql`
-              SELECT * FROM kiis.messages WHERE chat_id = ${chat_id} ORDER BY timestamp ASC
-            `
-          );
+          const allMessages = await listMessagesByChat(chat_id);
+          await getOrCreateSummary(chat_id, allMessages);
         } catch {
           // summarization failure is non-critical
         }

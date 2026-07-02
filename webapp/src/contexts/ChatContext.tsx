@@ -42,7 +42,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       id = crypto.randomUUID();
       localStorage.setItem("kiis_user_id", id);
     }
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setUserId(id);
   }, []);
 

@@ -1,7 +1,8 @@
-import { sql } from "@/lib/db";
+import { getChatById, updateChatTitle } from "@/modules/chats/application";
+import { listMessages } from "@/modules/chats/repository";
 import { NextRequest, NextResponse } from "next/server";
 import { generateText } from "ai";
-import { getModel } from "@/lib/llm/providers";
+import { getModel } from "@/shared/lib/llm";
 
 export async function POST(
   _req: NextRequest,
@@ -9,22 +10,15 @@ export async function POST(
 ) {
   const { id } = await params;
 
-  const [chat] = await sql`
-    SELECT * FROM kiis.chats WHERE id = ${id} AND deleted_at IS NULL
-  `;
+  const chat = await getChatById(id);
 
   if (!chat) {
     return NextResponse.json({ error: "Chat not found" }, { status: 404 });
   }
 
-  const rows = await sql<{ content: string | null }[]>`
-    SELECT content FROM kiis.messages
-    WHERE chat_id = ${id}
-    ORDER BY timestamp ASC
-    LIMIT 5
-  `;
+  const { messages } = await listMessages({ chat_id: id, limit: 5 });
 
-  const conversationText = rows
+  const conversationText = messages
     .map((r) => r.content || "")
     .filter(Boolean)
     .join("\n");
@@ -40,11 +34,7 @@ export async function POST(
 
   const cleanTitle = title.replace(/^["']|["']$/g, "").trim();
 
-  await sql`
-    UPDATE kiis.chats
-    SET title = ${cleanTitle}, updated_at = NOW()
-    WHERE id = ${id}
-  `;
+  await updateChatTitle(id, cleanTitle);
 
   return NextResponse.json({ title: cleanTitle });
 }

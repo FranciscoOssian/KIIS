@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { loadConfig } from "@/lib/config";
+import { loadConfig } from "@/shared/config";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);

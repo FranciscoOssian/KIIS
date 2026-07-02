@@ -1,4 +1,4 @@
-import { sql, type ToolCall } from "@/lib/db";
+import { createToolCall, listToolCallsByMessage } from "@/modules/chats/application";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
@@ -11,16 +11,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const [toolCall] = await sql<ToolCall[]>`
-    INSERT INTO kiis.tool_calls (message_id, tool_name, arguments, result)
-    VALUES (
-      ${message_id},
-      ${tool_name},
-      ${args ? sql.json(args) : null}::jsonb,
-      ${result || null}
-    )
-    RETURNING *
-  `;
+  const toolCall = await createToolCall({
+    message_id,
+    tool_name,
+    arguments: args || null,
+    result: result || null,
+  });
 
   return NextResponse.json(toolCall, { status: 201 });
 }
@@ -36,11 +32,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const toolCalls = await sql<ToolCall[]>`
-    SELECT * FROM kiis.tool_calls
-    WHERE message_id = ${message_id}
-    ORDER BY timestamp ASC
-  `;
+  const toolCalls = await listToolCallsByMessage(message_id);
 
   return NextResponse.json({ toolCalls });
 }

@@ -38,7 +38,24 @@ Before making significant architectural, product, or domain decisions, consult t
 The product specification should be treated as the source of truth for product behavior.
 
 The system specification should be treated as the source of truth for technical direction.
-<!-- END:project-context -->
+
+## Known Issues
+
+### Hybrid Context Engineering Bug (TODO: Delete this section when fixed)
+
+**Location:** `webapp/src/modules/chats/application/build-context.ts`
+
+**Issue:** The hybrid context feature (RAG + summarization for long conversations) is not working correctly. The user identified incorrect behavior during the module-first refactoring review.
+
+**Decision:** This issue was intentionally left unfixed to separate the refactoring problem from the bug fix. The refactoring focused on architecture (centralizing SQL, module-first design), and the context engineering bug should be addressed in a dedicated fix iteration.
+
+**What to check:**
+- Context building logic in `build-context.ts`
+- Embedding retrieval in `modules/embeddings/`
+- Summary generation in `modules/summaries/`
+- Token count threshold (64000) and recent message count (10)
+
+**Action when fixed:** Delete this "Known Issues" section from AGENTS.md.
 
 <!-- BEGIN:nextjs-agent-rules -->
 # Webapp: This is NOT the Next.js you know

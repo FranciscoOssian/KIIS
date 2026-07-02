@@ -1,4 +1,4 @@
-import { sql, type Chat } from "@/lib/db";
+import { createChat, listChats } from "@/modules/chats/application";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
@@ -8,11 +8,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "user_id is required" }, { status: 400 });
   }
 
-  const [chat] = await sql<Chat[]>`
-    INSERT INTO kiis.chats (user_id, title)
-    VALUES (${user_id}, ${title || null})
-    RETURNING *
-  `;
+  const chat = await createChat({ user_id, title: title || null });
 
   return NextResponse.json(chat, { status: 201 });
 }
@@ -27,26 +23,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "user_id is required" }, { status: 400 });
   }
 
-  const chats = cursor
-    ? await sql<Chat[]>`
-        SELECT * FROM kiis.chats
-        WHERE user_id = ${user_id}
-          AND deleted_at IS NULL
-          AND updated_at < ${cursor}::timestamptz
-        ORDER BY updated_at DESC
-        LIMIT ${limit}
-      `
-    : await sql<Chat[]>`
-        SELECT * FROM kiis.chats
-        WHERE user_id = ${user_id} AND deleted_at IS NULL
-        ORDER BY updated_at DESC
-        LIMIT ${limit}
-      `;
+  const result = await listChats({ user_id, cursor: cursor || undefined, limit });
 
-  const nextCursor =
-    chats.length === limit
-      ? (chats[chats.length - 1] as Chat).updated_at.toISOString()
-      : null;
-
-  return NextResponse.json({ chats, nextCursor });
+  return NextResponse.json({ chats: result.chats, nextCursor: result.nextCursor });
 }

@@ -5,7 +5,7 @@ import {
   ScrollArea,
   ScrollBar,
 } from "@/components/ui/scroll-area";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/utils";
 import type { ComponentProps } from "react";
 import { useCallback } from "react";
 

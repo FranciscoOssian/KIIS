@@ -1,4 +1,4 @@
-import { sql, type Message } from "@/lib/db";
+import { getMessageById } from "@/modules/chats/application";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(
@@ -7,9 +7,7 @@ export async function GET(
 ) {
   const { id } = await params;
 
-  const [message] = await sql<Message[]>`
-    SELECT * FROM kiis.messages WHERE id = ${id}
-  `;
+  const message = await getMessageById(id);
 
   if (!message) {
     return NextResponse.json({ error: "Message not found" }, { status: 404 });

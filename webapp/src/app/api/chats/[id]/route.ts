@@ -1,4 +1,4 @@
-import { sql, type Chat } from "@/lib/db";
+import { getChatById, updateChat, deleteChat } from "@/modules/chats/application";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(
@@ -6,9 +6,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const [chat] = await sql<Chat[]>`
-    SELECT * FROM kiis.chats WHERE id = ${id} AND deleted_at IS NULL
-  `;
+  const chat = await getChatById(id);
 
   if (!chat) {
     return NextResponse.json({ error: "Chat not found" }, { status: 404 });
@@ -24,14 +22,7 @@ export async function PUT(
   const { id } = await params;
   const { title, metadata } = await req.json();
 
-  const [chat] = await sql<Chat[]>`
-    UPDATE kiis.chats
-    SET title = COALESCE(${title}, title),
-        metadata = COALESCE(${metadata ? sql.json(metadata) : null}::jsonb, metadata),
-        updated_at = NOW()
-    WHERE id = ${id} AND deleted_at IS NULL
-    RETURNING *
-  `;
+  const chat = await updateChat(id, { title: title || undefined, metadata: metadata || undefined });
 
   if (!chat) {
     return NextResponse.json({ error: "Chat not found" }, { status: 404 });
@@ -46,14 +37,9 @@ export async function DELETE(
 ) {
   const { id } = await params;
 
-  const [chat] = await sql<Pick<Chat, "id">[]>`
-    UPDATE kiis.chats
-    SET deleted_at = NOW(), updated_at = NOW()
-    WHERE id = ${id} AND deleted_at IS NULL
-    RETURNING id
-  `;
+  const deleted = await deleteChat(id);
 
-  if (!chat) {
+  if (!deleted) {
     return NextResponse.json({ error: "Chat not found" }, { status: 404 });
   }
 

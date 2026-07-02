@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "db:migrate": "npx tsx src/lib/db/migrate-runner.ts"
+    "db:migrate": "npx tsx src/shared/lib/postgres/migrate-runner.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.89",
