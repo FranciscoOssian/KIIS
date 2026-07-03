@@ -4,7 +4,7 @@ import { getLatestEmbeddingsByMessages } from "@/modules/embeddings/repository";
 import { generateEmbedding } from "@/modules/embeddings/infrastructure";
 import type { Message } from "@/modules/chats/types";
 
-const RECENT_MESSAGE_COUNT = 10;
+const RECENT_MESSAGE_COUNT = 60;
 const MAX_CONTEXT_TOKENS = 64000;
 
 function cosineSimilarity(a: number[], b: number[]): number {
@@ -48,7 +48,7 @@ export async function findRelevantHistory(
       }))
       .sort((a, b) => b.score - a.score)
       .filter((s) => s.score > 0.5)
-      .slice(0, 5);
+      .slice(0, 10);
 
     return scored.map((s) => s.message);
   } catch {
@@ -81,8 +81,7 @@ export async function buildHybridContext(
   }
 
   const recentMessages = allMessages.slice(-RECENT_MESSAGE_COUNT);
-  const olderMessages = allMessages.slice(0, -RECENT_MESSAGE_COUNT);
-  const olderIds = olderMessages.map((m) => m.id);
+  const recentIds = recentMessages.map((m) => m.id);
 
   const summaryResult = await getSummaryByChatId(chatId);
   const summary = summaryResult?.summary || null;
@@ -90,7 +89,7 @@ export async function buildHybridContext(
   const relevantMessages = await findRelevantHistory(
     queryMessage,
     chatId,
-    olderIds
+    recentIds
   );
 
   const contextMessages: Array<{ role: string; content: string }> = [];
@@ -102,8 +101,13 @@ export async function buildHybridContext(
     });
   }
 
+  let temp = '<retrieved_memory>';
   for (const msg of relevantMessages) {
-    contextMessages.push({ role: msg.role, content: msg.content || "" });
+    temp += `<role type="${msg.role}">${msg.content}</role>\n`;
+  }
+  temp += `</retrieved_memory>`;
+  if (temp !== '<retrieved_memory></retrieved_memory>') {
+    contextMessages.push({ role: "system", content: temp });
   }
 
   for (const msg of recentMessages) {

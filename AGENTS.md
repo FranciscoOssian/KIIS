@@ -41,19 +41,29 @@ The system specification should be treated as the source of truth for technical 
 
 ## Known Issues
 
-### Hybrid Context Engineering Bug (TODO: Delete this section when fixed)
+### Chat Message Pagination - UI Loading Limited to 50 Messages (TODO: Delete this section when fixed)
 
-**Location:** `webapp/src/modules/chats/application/build-context.ts`
+**Location:** `webapp/src/modules/chats/repository/message-repository.ts:26-48`, `webapp/src/app/api/messages/route.ts:38-45`
 
-**Issue:** The hybrid context feature (RAG + summarization for long conversations) is not working correctly. The user identified incorrect behavior during the module-first refactoring review.
+**Issue:** The chat UI only loads up to 50 messages on initial page load due to hardcoded limit in the `/api/messages` endpoint. When a chat has more than 50 messages, older messages are not displayed after refresh, even though they exist in the database and are correctly used during AI inference (the API chat endpoint queries the DB directly via `listMessagesByChat` without limit).
 
-**Decision:** This issue was intentionally left unfixed to separate the refactoring problem from the bug fix. The refactoring focused on architecture (centralizing SQL, module-first design), and the context engineering bug should be addressed in a dedicated fix iteration.
+**Current behavior:**
+- `listMessages` repository function uses `ORDER BY timestamp ASC` with cursor-based pagination
+- Default limit is 50 in the `/api/messages` route
+- Pagination is designed for scroll-loading but not implemented correctly
+- UI shows only the first 50 oldest messages instead of the most recent ones
 
-**What to check:**
-- Context building logic in `build-context.ts`
-- Embedding retrieval in `modules/embeddings/`
-- Summary generation in `modules/summaries/`
-- Token count threshold (64000) and recent message count (10)
+**Expected behavior:**
+- Initial load should display the most recent messages (bottom-up, showing latest at the bottom)
+- Scroll-up should trigger loading of older messages in batches
+- The limit should be visual only (for UI performance), not affect AI context building
+- AI inference already works correctly by querying DB directly without this limit
+
+**What to fix:**
+- Change pagination to load most recent messages first (reverse order)
+- Implement proper infinite scroll that loads older messages when scrolling up
+- Ensure UI message loading is independent from AI context building
+- Consider removing message sending to API entirely since AI context is built from DB
 
 **Action when fixed:** Delete this "Known Issues" section from AGENTS.md.
 

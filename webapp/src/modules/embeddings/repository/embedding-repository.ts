@@ -20,11 +20,14 @@ export async function getEmbeddingsByMessage(message_id: string): Promise<Messag
 }
 
 export async function getLatestEmbeddingsByMessages(messageIds: string[]): Promise<{ message_id: string; embedding: number[] }[]> {
-  const embeddings = await sql<{ message_id: string; embedding: number[] }[]>`
+  const embeddings = await sql<{ message_id: string; embedding: string }[]>`
     SELECT DISTINCT ON (message_id) message_id, embedding
     FROM kiis.message_embeddings
     WHERE message_id = ANY(${messageIds}::uuid[])
     ORDER BY message_id, created_at DESC
   `;
-  return embeddings;
+  return embeddings.map(e => ({
+    ...e,
+    embedding: JSON.parse(e.embedding) as number[],
+  }));
 }

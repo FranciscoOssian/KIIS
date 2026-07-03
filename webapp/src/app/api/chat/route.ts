@@ -1,4 +1,10 @@
-import { convertToModelMessages, streamText, stepCountIs, generateText } from "ai";
+import {
+  convertToModelMessages,
+  streamText,
+  stepCountIs,
+  generateText,
+  UIMessage,
+} from "ai";
 import { getModel } from "@/shared/lib/llm";
 import { rewebTool, searchTool } from "@/shared/lib/llm/tools";
 import { NextRequest } from "next/server";
@@ -12,25 +18,32 @@ import {
 import { generateEmbedding } from "@/modules/embeddings/infrastructure";
 import { createEmbedding } from "@/modules/embeddings/repository";
 import { getOrCreateSummary } from "@/modules/summaries/application";
-import { listMessagesByChat, getLastMessageByChatAndRole } from "@/modules/chats/repository";
+import {
+  listMessagesByChat,
+  getLastMessageByChatAndRole,
+} from "@/modules/chats/repository";
 
 const EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5";
 
-async function storeEmbedding(messageContent: string, chatId: string, role: string) {
+async function storeEmbedding(
+  messageContent: string,
+  chatId: string,
+  role: string,
+) {
   if (!messageContent) return;
   try {
     const embedding = await generateEmbedding(messageContent);
-    
+
     const lastMessage = await getLastMessageByChatAndRole(chatId, role);
     if (!lastMessage) return;
-    
+
     await createEmbedding({
       message_id: lastMessage.id,
       model: EMBEDDING_MODEL,
       embedding,
     });
   } catch (e) {
-    console.error('Failed to store embedding,', e);
+    console.error("Failed to store embedding,", e);
   }
 }
 
@@ -53,35 +66,32 @@ export async function POST(req: NextRequest) {
     await storeEmbedding(queryText, chat_id, "user");
   }
 
-  let contextMessages = messages;
-
-  if (chat_id && queryText) {
-    const hybrid = await buildHybridContext(chat_id, queryText);
-
-    if (hybrid.messages.length > 0) {
-      const recentCount = Math.min(messages.length, 10);
-      const recentModelMessages = messages.slice(-recentCount);
-
-      contextMessages = [
-        ...hybrid.messages
-          .filter((m) => m.role === "system")
-          .map((m) => ({ role: "system" as const, content: m.content })),
-        ...recentModelMessages,
-      ];
-    }
-  }
+  const hybridContext = await buildHybridContext(chat_id, queryText);
 
   const chat = chat_id ? await getChatById(chat_id) : null;
   const autoTitle = !chat?.title && !!chat_id;
 
+  const uiMessages: Omit<UIMessage, "id">[] = hybridContext.messages
+    .filter((m) => m.role !== "system")
+    .map((message) => ({
+      role: message.role as UIMessage["role"],
+      parts: [
+        {
+          type: "text",
+          text: message.content,
+        },
+      ],
+    }));
+    
   const result = streamText({
     model: await getModel(provider, model),
-    messages: await convertToModelMessages(contextMessages),
+    system: hybridContext.summary || "",
+    messages: await convertToModelMessages(uiMessages),
     tools: { reweb: rewebTool, webSearch: searchTool },
     stopWhen: stepCountIs(160),
     onFinish: async (event) => {
       if (chat_id) {
-        const assistantMessage = await createMessage({
+        await createMessage({
           chat_id,
           role: "assistant",
           content: event.text,
@@ -97,7 +107,10 @@ export async function POST(req: NextRequest) {
               prompt: `Generate a concise title (max 6 words) for this conversation:\n\n${queryText}\n\nTitle:`,
             });
 
-            await updateChatTitle(chat_id, title.replace(/^["']|["']$/g, "").trim());
+            await updateChatTitle(
+              chat_id,
+              title.replace(/^["']|["']$/g, "").trim(),
+            );
           } catch {
             // title generation failure is non-critical
           }
