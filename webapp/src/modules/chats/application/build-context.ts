@@ -63,6 +63,9 @@ export async function buildHybridContext(
   messages: Array<{ role: string; content: string }>;
   summary: string | null;
   relevantMessages: Message[];
+  isHybrid: boolean;
+  totalMessages: number;
+  recentMessageCount: number;
 }> {
   const allMessages = await listMessagesByChat(chatId);
 
@@ -77,6 +80,9 @@ export async function buildHybridContext(
       })),
       summary: null,
       relevantMessages: [],
+      isHybrid: false,
+      totalMessages: allMessages.length,
+      recentMessageCount: allMessages.length,
     };
   }
 
@@ -114,5 +120,12 @@ export async function buildHybridContext(
     contextMessages.push({ role: msg.role, content: msg.content || "" });
   }
 
-  return { messages: contextMessages, summary, relevantMessages };
+  return { 
+    messages: contextMessages, 
+    summary, 
+    relevantMessages,
+    isHybrid: true,
+    totalMessages: allMessages.length,
+    recentMessageCount: recentMessages.length,
+  };
 }

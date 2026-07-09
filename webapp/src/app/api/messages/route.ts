@@ -42,5 +42,8 @@ export async function GET(req: NextRequest) {
 
   const result = await listMessages({ chat_id, cursor: cursor || undefined, limit });
 
-  return NextResponse.json({ messages: result.messages, nextCursor: result.nextCursor });
+  return NextResponse.json({ 
+    messages: result.messages.reverse(), 
+    nextCursor: result.nextCursor 
+  });
 }

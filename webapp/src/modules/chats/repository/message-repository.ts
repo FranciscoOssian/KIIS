@@ -30,14 +30,14 @@ export async function listMessages(options: MessageListOptions): Promise<{ messa
     ? await sql<Message[]>`
         SELECT * FROM kiis.messages
         WHERE chat_id = ${chat_id}
-          AND timestamp < ${cursor}::timestamptz
-        ORDER BY timestamp ASC
+          AND timestamp > ${cursor}::timestamptz
+        ORDER BY timestamp DESC
         LIMIT ${limit}
       `
     : await sql<Message[]>`
         SELECT * FROM kiis.messages
         WHERE chat_id = ${chat_id}
-        ORDER BY timestamp ASC
+        ORDER BY timestamp DESC
         LIMIT ${limit}
       `;
 

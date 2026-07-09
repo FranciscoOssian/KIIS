@@ -7,6 +7,7 @@ import {
 } from "ai";
 import { getModel } from "@/shared/lib/llm";
 import { rewebTool, searchTool } from "@/shared/lib/llm/tools";
+import { createMessageRagTool } from "@/shared/lib/llm/tools/message-rag";
 import { NextRequest } from "next/server";
 import {
   buildHybridContext,
@@ -68,6 +69,13 @@ export async function POST(req: NextRequest) {
 
   const hybridContext = await buildHybridContext(chat_id, queryText);
 
+  console.log('[CHAT] hybridContext:', {
+    isHybrid: hybridContext.isHybrid,
+    totalMessages: hybridContext.totalMessages,
+    recentMessageCount: hybridContext.recentMessageCount,
+    messagesCount: hybridContext.messages.length,
+  });
+
   const chat = chat_id ? await getChatById(chat_id) : null;
   const autoTitle = !chat?.title && !!chat_id;
 
@@ -83,11 +91,24 @@ export async function POST(req: NextRequest) {
       ],
     }));
     
+  const systemPrompt = hybridContext.isHybrid
+    ? `You are in a long conversation with ${hybridContext.totalMessages} total messages. You only have the most recent ${hybridContext.recentMessageCount} messages in your immediate context. Older messages can be retrieved using the messageRag tool. If you need information from earlier in the conversation that you don't see in your current context, use the messageRag tool to search for it. Do not claim you never discussed something - you may have discussed it in messages outside your current context window.`
+    : hybridContext.summary || "";
+    
+  const tools: Record<string, any> = { 
+    reweb: rewebTool, 
+    webSearch: searchTool,
+  };
+  
+  if (hybridContext.isHybrid) {
+    tools.messageRag = createMessageRagTool(chat_id);
+  }
+    
   const result = streamText({
     model: await getModel(provider, model),
-    system: hybridContext.summary || "",
+    system: systemPrompt,
     messages: await convertToModelMessages(uiMessages),
-    tools: { reweb: rewebTool, webSearch: searchTool },
+    tools,
     stopWhen: stepCountIs(160),
     onFinish: async (event) => {
       if (chat_id) {
