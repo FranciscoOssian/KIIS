@@ -4,8 +4,9 @@
 use_default_settings:
   engines:
     keep_only:
-      - google
+      - google cse
       - bing
+      - yahoo
 
 server:
   secret_key: "${SEARXNG_SECRET_KEY}"
@@ -17,4 +18,5 @@ server:
 search:
   formats:
     - json
+    - html
   max_page: 1
