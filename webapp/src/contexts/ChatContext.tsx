@@ -35,13 +35,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [chats, setChats] = useState<Chat[]>([]);
   const [loading, setLoading] = useState(true);
   const [userId] = useState(() => {
-    let id = localStorage.getItem("kiis_user_id");
-
+    let id = (typeof window !== 'undefined' && window.localStorage?.getItem("kiis_user_id")) ?? null;
     if (!id) {
       id = crypto.randomUUID();
-      localStorage.setItem("kiis_user_id", id);
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem("kiis_user_id", id);
+      }
     }
-
     return id;
   });
 
