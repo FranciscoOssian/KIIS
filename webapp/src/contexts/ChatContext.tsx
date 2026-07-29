@@ -32,18 +32,18 @@ type ChatContextValue = {
 const ChatContext = createContext<ChatContextValue | null>(null);
 
 export function ChatProvider({ children }: { children: ReactNode }) {
-  const [userId, setUserId] = useState("");
   const [chats, setChats] = useState<Chat[]>([]);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
+  const [userId] = useState(() => {
     let id = localStorage.getItem("kiis_user_id");
+
     if (!id) {
       id = crypto.randomUUID();
       localStorage.setItem("kiis_user_id", id);
     }
-    setUserId(id);
-  }, []);
+
+    return id;
+  });
 
   useEffect(() => {
     if (!userId) return;
