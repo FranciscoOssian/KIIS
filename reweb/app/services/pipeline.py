@@ -8,7 +8,7 @@ Pipeline steps:
   5. clean_html — normalize image tags and attributes.
   6. Markdownify (HTML → Markdown with ATX headings, backslash newlines).
   7. Post-processing — fix word spacing (camelCase splits).
-  8. Generate BGE embedding from markdown.
+  8. Generate Ollama embedding (qwen3-embedding:0.6b, 1024 dims).
   9. Persist document + embedding to PostgreSQL.
 """
 
@@ -165,8 +165,8 @@ async def _fetch_and_save(
         metadata=metadata_json,
         extraction_version=settings.extraction_version,
         embedding_vector=embedding_vector,
-        embedding_model=settings.embedding_model,
-        embedding_dimensions=settings.embedding_dimensions,
+        embedding_model=settings.ollama_embedding_model,
+        embedding_dimensions=1024,  # qwen3-embedding:0.6b
         ttl=_DEFAULT_TTL,
         last_checked_at=datetime.now(timezone.utc),
     )
@@ -255,8 +255,8 @@ async def _revalidate(
             published_at=parsed_date,
             metadata=metadata_json,
             embedding_vector=embedding_vector,
-            embedding_model=settings.embedding_model,
-            embedding_dimensions=settings.embedding_dimensions,
+            embedding_model=settings.ollama_embedding_model,
+            embedding_dimensions=1024,  # qwen3-embedding:0.6b
             ttl=new_ttl,
             last_checked_at=now,
         )

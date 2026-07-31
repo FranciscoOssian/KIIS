@@ -16,15 +16,15 @@ dependencies = [
     "pydantic-settings>=2.0",
     # HTTP client
     "httpx>=0.28",
+    # Ollama client
+    "ollama>=0.6.2",
     # HTML parsing
     "beautifulsoup4>=4.12",
     "lxml>=5.0",
     # HTML → Markdown
     "trafilatura>=2.0",
     "markdownify>=1.2",
-    # Embeddings
-    "sentence-transformers>=3.0",
-    # Fallback fetcher
+    # Embeddings via Ollama (HTTP client already included)
     "firecrawl-py>=1.0",
     # Rate limiting
     "slowapi>=0.1",

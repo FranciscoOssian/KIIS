@@ -7,7 +7,6 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.config import settings
 from app.models.base import Base
 
 
@@ -25,13 +24,13 @@ class WebDocumentEmbedding(Base):
     )
 
     model: Mapped[str] = mapped_column(
-        String(100), nullable=False, comment="Embedding model name, e.g. BAAI/bge-small-en-v1.5"
+        String(100), nullable=False, comment="Embedding model name, e.g. qwen3-embedding:0.6b"
     )
     dimensions: Mapped[int] = mapped_column(
         Integer, nullable=False, comment="Vector dimensionality"
     )
     embedding: Mapped[list] = mapped_column(
-        Vector(settings.embedding_dimensions), nullable=False
+        Vector(1024), nullable=False  # qwen3-embedding:0.6b
     )
 
     created_at: Mapped[datetime] = mapped_column(

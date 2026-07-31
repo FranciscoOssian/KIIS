@@ -1,7 +1,7 @@
 # ReWeb — Product Specification
 
 ## 1) Product in One Sentence
-ReWeb is a secure, automated web-document ingestion service that fetches raw web pages, extracts structured markdown + rich metadata via deterministic extraction (Trafilatura + Markdownify), generates semantic vector embeddings, and stores them in a shared database to power KIIS's investment intelligence.
+ReWeb is a secure, automated web-document ingestion service that fetches raw web pages, extracts structured markdown + rich metadata via deterministic extraction (Trafilatura + Markdownify), generates semantic vector embeddings via Ollama (`qwen3-embedding:0.6b`), and stores them in a shared database to power KIIS's investment intelligence.
 
 ---
 
@@ -22,7 +22,7 @@ ReWeb is a backend service designed to own the document pre-processing and embed
 - Metadata extraction from HTML `<head>` tags (title, description, publication date, author, document type, language).
 - Automatic image tag normalization for clean markdown output.
 - Firecrawl fallback for blocked or JS-heavy pages.
-- BGE semantic embedding vectors.
+- Ollama semantic embedding vectors (`qwen3-embedding:0.6b`, 1024 dims).
 - Strict deduplication based on canonical URLs and content hashes.
 
 ---
@@ -46,7 +46,7 @@ The sole direct client of ReWeb is the **KIIS (Knot Intelligent Investment Syste
 A generic entity representing any parsed web page. It contains standard readable columns (title, markdown, summary), taxonomic flags (document type, categories, language, published date), and raw extensible metadata.
 
 ### 6.2 Embedding
-A dense vector representation of the document's markdown content, used to enable semantic search, company-topic correlation, and recommendation features inside KIIS.
+A dense vector representation of the document's markdown content, used to enable semantic search, company-topic correlation, and recommendation features inside KIIS. Generated via Ollama server (`qwen3-embedding:0.6b`, 1024 dimensions).
 
 ### 6.3 URL Normalization
 The process of cleaning a web address to establish a single, unique identifier for a piece of content, preventing redundant processing.
@@ -62,6 +62,8 @@ Key concepts:
   - Content changes → TTL is halved (minimum 15 minutes).
   - Content unchanged → TTL is doubled (maximum 30 days).
   - Initial TTL for new documents: 1 hour.
+
+The service calls the Ollama API to generate embeddings for the extracted markdown content.
 
 ### 6.6 Firecrawl Fallback
 An alternative fetch mechanism used when direct HTTP fetching fails (e.g., due to bot detection or rate limiting). Firecrawl returns raw HTML which is then processed through the same extraction pipeline, ensuring consistent output quality. Firecrawl's own markdown generation is intentionally not used.

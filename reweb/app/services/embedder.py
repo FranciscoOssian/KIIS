@@ -1,49 +1,61 @@
-"""BGE embedding generator using sentence-transformers.
+"""Embedding generator using Ollama.
 
-Loads the model lazily on first use and caches it for subsequent calls.
-Since sentence-transformers is synchronous and CPU-bound, embedding
-generation is run in a thread pool via asyncio.to_thread().
+Calls the Ollama server API to generate embeddings. Ollama manages the
+model in memory, so this service only makes HTTP requests.
+
+The /api/embed endpoint returns L2-normalized embeddings.
 """
 
 import asyncio
 import logging
+from typing import Any
 
-from sentence_transformers import SentenceTransformer
+from ollama import Client
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-# Module-level model cache
-_model: SentenceTransformer | None = None
-
-
-def _get_model() -> SentenceTransformer:
-    """Lazy-load the embedding model (first call downloads if needed)."""
-    global _model
-    if _model is None:
-        logger.info("Loading embedding model: %s", settings.embedding_model)
-        _model = SentenceTransformer(settings.embedding_model)
-        logger.info("Embedding model loaded successfully.")
-    return _model
-
-
-def _encode_sync(text: str) -> list[float]:
-    """Synchronous embedding generation."""
-    model = _get_model()
-    # BGE models benefit from a query prefix for retrieval tasks
-    embedding = model.encode(
-        text,
-        normalize_embeddings=True,
-        show_progress_bar=False,
-    )
-    return embedding.tolist()
+_EMBEDDING_DIMENSIONS = 1024  # qwen3-embedding:0.6b
 
 
 async def generate_embedding(text: str) -> list[float]:
-    """Generate a normalized embedding vector for the given text.
+    """Generate embedding for text using Ollama server.
 
-    Runs the CPU-bound model inference in a thread pool to avoid
-    blocking the async event loop.
+    Args:
+        text: Input text to embed.
+
+    Returns:
+        Normalized embedding vector (1024 dimensions).
+
+    Raises:
+        Exception: If the Ollama server is unreachable or returns error.
     """
-    return await asyncio.to_thread(_encode_sync, text)
+    ollama_url = settings.ollama_base_url or "http://localhost:11434"
+    ollama_model = settings.ollama_embedding_model or "qwen3-embedding:0.6b"
+
+    def _embed() -> Any:
+        client = Client(host=ollama_url)
+        return client.embed(model=ollama_model, input=text)
+
+    try:
+        response = await asyncio.to_thread(_embed)
+
+        embeddings = response.get("embeddings")
+        if not embeddings or not isinstance(embeddings, list):
+            raise ValueError("Ollama response missing embeddings field")
+
+        embedding = embeddings[0]
+
+        if not isinstance(embedding, list) or len(embedding) != _EMBEDDING_DIMENSIONS:
+            logger.warning(
+                "Unexpected embedding dimension: expected %d, got %d",
+                _EMBEDDING_DIMENSIONS,
+                len(embedding),
+            )
+
+        return embedding
+
+    except Exception as e:
+        logger.error("Failed to generate embedding via Ollama: %s", e)
+        raise

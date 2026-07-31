@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS kiis.message_embeddings (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     message_id UUID NOT NULL REFERENCES kiis.messages(id) ON DELETE CASCADE,
     model VARCHAR(100) NOT NULL,
-    embedding vector(384),
+    embedding vector(1024),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 

@@ -64,7 +64,7 @@ def upgrade() -> None:
             document_id UUID NOT NULL REFERENCES reweb.web_documents(id) ON DELETE CASCADE,
             model       VARCHAR(100) NOT NULL,
             dimensions  INTEGER NOT NULL,
-            embedding   vector(384) NOT NULL,
+            embedding   vector(1024) NOT NULL,  -- qwen3-embedding:0.6b
             created_at  TIMESTAMPTZ DEFAULT now()
         )
     """)

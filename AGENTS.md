@@ -21,17 +21,11 @@ Project documentation is organized per service:
   * KIIS specific specifications and guides.
   * Contains `prod-spec.md` (product vision, goals, concepts, and business behavior) and `system-spec.md` (architecture, data models, pipelines, and storage).
 
-* `/reweb/doc/`
+ * `/reweb/doc/`
 
   * ReWeb specific specifications and guides.
   * Contains `prod-spec.md` (purpose, deduplication), `system-spec.md` (database tables, pipeline flow), and `walkthrough.md` (operational run guide, API typescript client examples, deploy).
   * The ReWeb service is built with **FastAPI**, therefore its API schema can be explored via the standard OpenAPI endpoint at **`[reweb-url]/openapi.json`**, which exposes all available routes, schemas, and request/response types.
-
-* `/embedding/doc/`
-
-  * KIIS Embedding Service specifications and guides.
-  * Contains `prod-spec.md` (purpose, consumers), `system-spec.md` (API, configuration), and `walkthrough.md` (setup, run, verify).
-  * Local BGE embedding service used by the webapp chat RAG system.
 
 Before making significant architectural, product, or domain decisions, consult these documents.
 
@@ -41,29 +35,35 @@ The system specification should be treated as the source of truth for technical 
 
 ## Known Issues
 
-### Chat Message Pagination - UI Loading Limited to 50 Messages (TODO: Delete this section when fixed)
+### Chat Message Pagination - Scroll-Up Loading Not Implemented (TODO: Delete this section when fixed)
 
-**Location:** `webapp/src/modules/chats/repository/message-repository.ts:26-48`, `webapp/src/app/api/messages/route.ts:38-45`
+**Location:** `webapp/src/components/chat/ChatInterface.tsx:238`, `webapp/src/modules/chats/repository/message-repository.ts:26-49`, `webapp/src/app/api/messages/route.ts:33-48`
 
-**Issue:** The chat UI only loads up to 50 messages on initial page load due to hardcoded limit in the `/api/messages` endpoint. When a chat has more than 50 messages, older messages are not displayed after refresh, even though they exist in the database and are correctly used during AI inference (the API chat endpoint queries the DB directly via `listMessagesByChat` without limit).
-
-**Current behavior:**
-- `listMessages` repository function uses `ORDER BY timestamp ASC` with cursor-based pagination
-- Default limit is 50 in the `/api/messages` route
-- Pagination is designed for scroll-loading but not implemented correctly
-- UI shows only the first 50 oldest messages instead of the most recent ones
+**Current state (checked 2026-07-31):** The original bug — initial load showing the 50 *oldest* messages — is **fixed**: `listMessages` orders by `timestamp DESC` and `/api/messages` reverses the result, so the UI displays the most recent messages (newest at the bottom). Remaining gap: scroll-up pagination is **not wired in the UI** — `ChatInterface.tsx` fetches `/api/messages` without a `cursor`, so chats with more than 50 messages only ever show the most recent 50 after refresh.
 
 **Expected behavior:**
-- Initial load should display the most recent messages (bottom-up, showing latest at the bottom)
-- Scroll-up should trigger loading of older messages in batches
+- Scroll-up should load older messages in batches using the `cursor`/`nextCursor` from `/api/messages`
 - The limit should be visual only (for UI performance), not affect AI context building
-- AI inference already works correctly by querying DB directly without this limit
+- AI inference already works correctly by querying the DB directly via `listMessagesByChat` without limit
 
-**What to fix:**
-- Change pagination to load most recent messages first (reverse order)
-- Implement proper infinite scroll that loads older messages when scrolling up
-- Ensure UI message loading is independent from AI context building
-- Consider removing message sending to API entirely since AI context is built from DB
+**Action when fixed:** Delete this "Known Issues" section from AGENTS.md.
+
+### Missing Real Migration System for the kiis Schema (webapp)
+
+**Location:** `webapp/src/shared/lib/postgres/migrate.ts`, `webapp/src/shared/lib/postgres/migrate-runner.ts`, `webapp/src/shared/lib/postgres/schema.sql`
+
+**Issue:** The `kiis` schema (webapp) has **no versioned migration system**. `npm run db:migrate` only executes `CREATE TABLE IF NOT EXISTS` statements (a bootstrap script): it works on fresh databases but can never alter existing tables (add columns, change types/dimensions, create indexes). The `reweb` schema uses Alembic properly (`reweb/alembic/versions/`), but ReWeb must NOT own webapp migrations — each service manages its own schema.
+
+**How it was handled during development (2026-07-31):** the dev database was reset manually, which was acceptable only because it held no important data yet:
+```sql
+DROP SCHEMA IF EXISTS reweb CASCADE;
+DROP SCHEMA IF EXISTS kiis CASCADE;
+```
+
+**What to do (when needed):**
+- Implement a lightweight versioned runner for the webapp: `kiis.migrations(id, name, applied_at)` bookkeeping table + numbered SQL/TS files under `webapp/src/shared/lib/postgres/migrations/`, executed in order by the tsx runner
+- Treat `schema.sql` as documentation of the final state; every future schema change must be a versioned migration
+- Future-proofing: consider `embedding vector` (unbounded) + per-model partial indexes so different embedding models/dimensions can coexist — the tables already store a `model` column
 
 **Action when fixed:** Delete this "Known Issues" section from AGENTS.md.
 

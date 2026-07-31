@@ -22,9 +22,9 @@ class Settings(BaseSettings):
     # Authentication
     reweb_api_token: str = "change-me"
 
-    # Embedding model (local, via sentence-transformers)
-    embedding_model: str = "BAAI/bge-small-en-v1.5"
-    embedding_dimensions: int = 384
+    # Ollama embedding configuration
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_embedding_model: str = "qwen3-embedding:0.6b"
 
     # HTTP fetching
     fetch_timeout: int = 15

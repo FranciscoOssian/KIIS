@@ -16,15 +16,13 @@ import {
   updateChatTitle,
   updateChatTokenCount,
 } from "@/modules/chats/application";
-import { generateEmbedding } from "@/modules/embeddings/infrastructure";
+import { generateEmbedding, EMBEDDING_MODEL } from "@/modules/embeddings/infrastructure";
 import { createEmbedding } from "@/modules/embeddings/repository";
 import { getOrCreateSummary } from "@/modules/summaries/application";
 import {
   listMessagesByChat,
   getLastMessageByChatAndRole,
 } from "@/modules/chats/repository";
-
-const EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5";
 
 async function storeEmbedding(
   messageContent: string,

@@ -30,8 +30,8 @@ The system exists to support the product’s visible experience and its hidden k
 - Watch/alert logic
 
 ### External
-- ReWeb ingestion backend service (handles web URL fetching, cleaning, LLM extraction, BGE embedding, and saving to the database under the `reweb` schema)
-- KIIS Embedding Service (standalone Python FastAPI service for generating BGE embeddings used by the chat RAG system; runs on `localhost:8001`)
+- ReWeb ingestion backend service (handles web URL fetching, cleaning, LLM extraction, and embedding generation via Ollama; saves to database under the `reweb` schema)
+- Ollama server (runs local model `qwen3-embedding:0.6b` for all embedding generation)
 - Market and public web sources
 - Company IR pages
 - Public filings and reports
@@ -111,7 +111,7 @@ Chat conversations and their metadata are stored in the `kiis` schema, sharing t
 - **`kiis.chats`** — Chat sessions with `user_id`, `title`, soft-delete via `deleted_at`, `metadata` JSONB.
 - **`kiis.messages`** — Individual messages within a chat (`chat_id` FK, `role`, `content`, `metadata`).
 - **`kiis.tool_calls`** — Tool execution records linked to messages (`message_id` FK, `tool_name`, `arguments` JSONB, `result`).
-- **`kiis.message_embeddings`** — BGE embedding vectors for messages (`message_id` FK, `model`, `embedding vector(768)`). Used for semantic retrieval in the hybrid context manager.
+- **`kiis.message_embeddings`** — Ollama embedding vectors for messages (`message_id` FK, `model`, `embedding vector(1024)`, model `qwen3-embedding:0.6b`). Used for semantic retrieval in the hybrid context manager.
 - **`kiis.chat_summaries`** — Cached LLM-generated summaries of long conversations (`chat_id` FK, `summary` text). Avoids recomputation on repeated context building.
 
 ### ReWeb Schema (read-only from webapp)
@@ -239,7 +239,7 @@ All chat data is stored in the `kiis` PostgreSQL schema (shared database with Re
 kiis.chats          → Chat sessions (user_id, title, soft-delete)
 kiis.messages       → Messages per chat (role, content, metadata)
 kiis.tool_calls     → Tool executions per message
-kiis.message_embeddings  → BGE embedding vectors for RAG
+kiis.message_embeddings  → Ollama embedding vectors for RAG (qwen3-embedding:0.6b)
 kiis.chat_summaries → Cached LLM summaries for long conversations
 ```
 
@@ -331,12 +331,12 @@ The architecture is divided into five layers:
 
 For long conversations exceeding the context budget (~64k tokens), the system uses a hybrid approach implemented in `modules/chats/application/build-context.ts`:
 
-1. **Recent Window**: The last 10 messages are always kept in full context.
+1. **Recent Window**: The last 60 messages are always kept in full context.
 2. **Summarization**: Older messages are summarized via the default LLM (`getOrCreateSummary`). Summaries are cached in `kiis.chat_summaries` to avoid recomputation.
-3. **Semantic Retrieval**: The current user query is embedded via the KIIS Embedding Service, then compared (cosine similarity > 0.5) against stored `message_embeddings` to retrieve the top 5 most relevant historical messages.
+3. **Semantic Retrieval**: The current user query is embedded via Ollama API (`qwen3-embedding:0.6b` model, 1024 dimensions), then compared (cosine similarity > 0.5) against stored `message_embeddings` to retrieve the top 10 most relevant historical messages.
 4. **Hybrid Assembly**: The final context sent to the LLM is a combination of: system message with the summary → relevant historical snippets → most recent messages.
 
-The embedding server is optional — all calls are wrapped in try/catch. If unavailable, the system falls back to just recent messages + summary.
+The Ollama server is optional — all calls are wrapped in try/catch. If unavailable, the system falls back to just recent messages + summary.
 
 ### 10.5 Auto Title Generation
 
@@ -480,7 +480,7 @@ The `webSearch` tool formats SearXNG JSON responses into compact markdown via `s
 ## 11) Search and Research
 The system should support:
 - web search,
-- document search (leveraging BGE embeddings stored in `reweb.web_document_embeddings` for semantic matches),
+- document search (leveraging Ollama embeddings stored in `reweb.web_document_embeddings` for semantic matches),
 - source tracing,
 - cross-checking claims,
 - and iterative research.

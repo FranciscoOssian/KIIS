@@ -1,6 +1,6 @@
 # ReWeb
 
-Web document ingestion backend for [KIIS](../doc/prod-spec.md). Fetches web pages, cleans HTML, uses an LLM to extract structured markdown and metadata, generates BGE embeddings, and stores everything in PostgreSQL.
+Web document ingestion backend for [KIIS](../doc/prod-spec.md). Fetches web pages, cleans HTML, uses an LLM to extract structured markdown and metadata, generates embeddings via Ollama, and stores everything in PostgreSQL.
 
 ## Architecture
 
@@ -17,7 +17,7 @@ Clean HTML (BeautifulSoup)
     ▼
 LLM Extraction (OpenAI-compatible SDK → Qwen Flash)
     ▼
-Embedding Generation (sentence-transformers → BGE)
+Embedding Generation (Ollama API → qwen3-embedding:0.6b)
     ▼
 Persist to PostgreSQL (reweb schema)
     ▼
@@ -88,7 +88,7 @@ curl http://localhost:8000/documents/<uuid> \
 All tables live in the `reweb` PostgreSQL schema to coexist with KIIS tables.
 
 - `reweb.web_documents` — structured web page data with dedup via `normalized_url` and `content_hash`
-- `reweb.web_document_embeddings` — BGE vectors stored in pgvector `vector(384)` column
+- `reweb.web_document_embeddings` — embedding vectors stored in pgvector `vector(1024)` column (qwen3-embedding:0.6b)
 
 ## Configuration
 
@@ -101,7 +101,8 @@ All settings are loaded from environment variables (or `.env` file):
 | `LLM_API_KEY` | — | API key for the LLM provider |
 | `LLM_BASE_URL` | Alibaba Cloud Qwen endpoint | OpenAI-compatible base URL |
 | `LLM_MODEL` | `qwen-plus` | Model name |
-| `EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | Sentence-transformers model |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server URL |
+| `OLLAMA_EMBEDDING_MODEL` | `qwen3-embedding:0.6b` | Embedding model name |
 | `FETCH_TIMEOUT` | `15` | HTTP fetch timeout in seconds |
 | `EXTRACTION_VERSION` | `1.0.0` | Pipeline version tag |
 | `RATE_LIMIT` | `30/minute` | Rate limit per IP |
@@ -129,7 +130,7 @@ reweb/
 │   │   ├── fetcher.py        # Async HTML fetching
 │   │   ├── cleaner.py        # HTML cleaning
 │   │   ├── llm_extractor.py  # LLM markdown extraction
-│   │   ├── embedder.py       # BGE embedding generation
+│   │   ├── embedder.py       # Ollama embedding generation
 │   │   ├── persistence.py    # Database CRUD
 │   │   └── url_utils.py      # URL normalization + hashing
 │   └── db/

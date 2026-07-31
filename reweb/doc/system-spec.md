@@ -19,14 +19,14 @@ reweb/
 │   ├── models/              # Persistence entities (SQLAlchemy - reweb schema)
 │   │   ├── base.py          # Scoped base model
 │   │   ├── web_document.py  # Page data, JSONB metadata, tags, and tracking flags
-│   │   └── web_document_embedding.py # Vector(384) pgvector column
+│   │   └── web_document_embedding.py # Vector(1024) pgvector column (qwen3-embedding:0.6b)
 │   ├── schemas/             # Pydantic models for request/response validation
 │   │   └── documents.py
 │   └── services/            # Pipeline service components
 │       ├── pipeline.py      # Coordinates the extraction flow
 │       ├── fetcher.py       # Async HTTP client (httpx) + Firecrawl fallback
 │       ├── cleaner.py       # Image tag normalization (BeautifulSoup4)
-│       ├── embedder.py      # Local BGE embedding model (SentenceTransformer)
+│       ├── embedder.py      # Ollama embedding generation via HTTP API
 │       ├── link_preserver.py # Link extraction & reapplication (BeautifulSoup4)
 │       ├── persistence.py   # Async DB operations (CRUD)
 │       └── url_utils.py     # URL normalization & content hashing
@@ -60,9 +60,9 @@ Stores parsed and extracted data:
 Stores embedding vectors:
 - `id` (UUID, PK)
 - `document_id` (UUID, FK, Cascade Delete): Link to the parent document.
-- `model` (VARCHAR(100)): Model tag, e.g. `BAAI/bge-small-en-v1.5`.
-- `dimensions` (INTEGER): `384`.
-- `embedding` (vector(384)): Native pgvector column.
+- `model` (VARCHAR(100)): Model tag, e.g. `qwen3-embedding:0.6b`.
+- `dimensions` (INTEGER): `1024`.
+- `embedding` (vector(1024)): Native pgvector column.
 - `created_at` (TIMESTAMPTZ)
 
 ---
@@ -88,7 +88,7 @@ For every request received on `POST /restruct`:
 8. **Markdownify (HTML → Markdown)**: Convert the cleaned HTML to Markdown using Markdownify with ATX headings, dash bullets, autolinks, backslash newlines, and stripping of `script/style/nav/footer/header/button` tags.
 9. **Post-processing**: Fix word-spacing artifacts where camelCase words get glued together by Trafilatura (e.g. `wordSpacing` → `word Spacing`) using `re.sub(r'([a-z])([A-Z])', r'\1 \2', ...)`.
 10. **Reapply links** (if `extracted_html` is non-empty): Take the links extracted in step 4 and reapply them into the markdown as `[text](url)` syntax. Existing markdown links (preserved by markdownify) are protected via placeholder substitution — only link text not already inside `[...](...)` is replaced. This step is skipped when Trafilatura returns no content.
-11. **Embed**: Generate a 384-dimensional vector embedding of the final markdown using `SentenceTransformer` (BGE-small) locally.
+11. **Embed**: Generate a 1024-dimensional vector embedding of the final markdown via Ollama API (`qwen3-embedding:0.6b`).
 12. **Save**: Persist the `WebDocument` and `WebDocumentEmbedding` to PostgreSQL in a single database transaction.
 13. **Content Comparison & TTL Adaptation** (revalidation only):
     - If content hash **changed**: `ttl = max(ttl / 2, 15min)`, update all fields and regenerate embedding.
@@ -136,7 +136,7 @@ Post-process (fix camelCase word spacing)
 Reapply Links (text → [text](url) via placeholder-protected regex)
  │
  ▼
-Generate BGE embedding
+Generate Ollama embedding (qwen3-embedding:0.6b)
  │
  ▼
 Persist (PostgreSQL)
