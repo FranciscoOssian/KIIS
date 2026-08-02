@@ -1,6 +1,5 @@
 .next/
 .env
-.env.*
 .venv/
 .ipynb_checkpoints
 .kilo
