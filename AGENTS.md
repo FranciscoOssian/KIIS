@@ -27,6 +27,11 @@ Project documentation is organized per service:
   * Contains `prod-spec.md` (purpose, deduplication), `system-spec.md` (database tables, pipeline flow), and `walkthrough.md` (operational run guide, API typescript client examples, deploy).
   * The ReWeb service is built with **FastAPI**, therefore its API schema can be explored via the standard OpenAPI endpoint at **`[reweb-url]/openapi.json`**, which exposes all available routes, schemas, and request/response types.
 
+* `/doc/`
+
+  * Cross-service specifications and guides.
+  * Contains `layers-spec.md` (the five evolution layers — Chat, Application Memory, Agents/Automations, Knowledge, Investment Intelligence — used as a decision algorithm to discover, prioritize, and choose the next steps of KIIS evolution).
+
 Before making significant architectural, product, or domain decisions, consult these documents.
 
 The product specification should be treated as the source of truth for product behavior.
