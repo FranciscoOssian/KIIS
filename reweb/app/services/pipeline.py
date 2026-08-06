@@ -39,6 +39,16 @@ logger = logging.getLogger(__name__)
 
 _CAMEL_WORD_RE = re.compile(r"([a-z])([A-Z])")
 
+# PostgreSQL cannot store NUL bytes or most C0 control characters in TEXT.
+_CONTROL_CHAR_RE = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]",
+)
+
+
+def _sanitize_text(value: str) -> str:
+    """Strip characters that PostgreSQL rejects in TEXT columns."""
+    return _CONTROL_CHAR_RE.sub("", value)
+
 _MARKDOWNIFY_OPTS = dict(
     heading_style="ATX",
     bullets="-",
@@ -129,6 +139,8 @@ async def _fetch_and_save(
         original_links = await asyncio.to_thread(link_preserver.extract_links, raw_html, url, soup)
         if original_links:
             extracted_markdown = await asyncio.to_thread(link_preserver.reapply_links, extracted_markdown, original_links)
+
+        extracted_markdown = _sanitize_text(extracted_markdown)
     else:
         extracted_markdown = ""
 
@@ -220,6 +232,8 @@ async def _revalidate(
         original_links = await asyncio.to_thread(link_preserver.extract_links, raw_html, url, soup)
         if original_links:
             extracted_markdown = await asyncio.to_thread(link_preserver.reapply_links, extracted_markdown, original_links)
+
+        extracted_markdown = _sanitize_text(extracted_markdown)
     else:
         extracted_markdown = ""
 

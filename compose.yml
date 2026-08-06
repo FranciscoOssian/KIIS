@@ -1,0 +1,42 @@
+services:
+  ollama:
+    image: ollama/ollama
+    container_name: kiis-ollama
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - "11434:11434"
+    restart: unless-stopped
+
+  reweb:
+    build:
+      context: ./reweb
+      dockerfile: Dockerfile
+    image: kiis-reweb
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+  
+  #postgres:
+  #  image: postgres:17
+  #  container_name: kiis-postgres
+  #  volumes:
+  #    - postgres-data:/var/lib/postgresql/data
+  #  environment:
+  #    POSTGRES_DB: kiis
+  #    POSTGRES_USER: kiis
+  #    POSTGRES_PASSWORD: password
+  #  restart: unless-stopped
+
+  #  redis:
+  #  image: redis:latest
+  #  container_name: kiis-redis
+  #  command: redis-server --appendonly yes
+  #  volumes:
+  #    - redis-data:/data
+  #  restart: unless-stopped
+
+volumes:
+  #postgres-data:
+  #redis-data:
+  ollama:
